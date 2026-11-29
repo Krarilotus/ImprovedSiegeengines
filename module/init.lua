@@ -80,14 +80,11 @@ local CONE_HEALTH = { 0x255, { 0x83, 0x3C, 0x8D } }                 -- cmp [ecx*
 local CONE_OWNER = { 0x263, { 0x0F, 0xBF, 0x97 } }                  -- movsx edx, [edi + owner]
 
 -- acquireShootTarget: the range of every projectile, in tiles - the only code that reads the
--- table. The Rebalancer replaces that instruction with a jump to its own per-unit ranges, which
--- read the same table again: then it is found in the code the jump leads to. Found past its
--- first six bytes, which Custom Projectiles rewrites.
+-- table. Found past its first six bytes, which Custom Projectiles rewrites.
 local AOB_ACQUIRE = "8B 7C 24 50 69 FF 90 04 00 00 8B F1 0F BF 84 37 AA 06 00 00"
 local ACQUIRE_START = -6
 local ACQUIRE_RANGE = 0x131
 local RANGE_READ = { 0x8B, 0x04, 0x85 }      -- mov eax, [eax*4 + ranges]
-local RANGE_SEARCH = 0x100                   -- how far into a replacement to look for it
 
 -- placeSiegeTentsAndAssignEngineers: the two ways a siege tent is placed.
 local AOB_TENTS = "83 EC 10 89 4C 24 08 8B 4C 24 14 0F BE 81 ? ? ? ?"
@@ -344,18 +341,13 @@ local function matches(address, bytes)
   return true
 end
 
--- The projectile range table: read where the game reads it, or where whoever replaced that
--- instruction with a jump reads it now.
+-- The projectile range table, read where the game reads it. Another module's replacement of
+-- that instruction is not followed.
 local function rangeTable(acquire)
   local at = acquire + ACQUIRE_RANGE
   if matches(at, RANGE_READ) then return rd32(at + #RANGE_READ) end
-  if byte(at) == 0xE9 then
-    local code = relative(at)
-    for offset = 0, RANGE_SEARCH do
-      if matches(code + offset, RANGE_READ) then return rd32(code + offset + #RANGE_READ) end
-    end
-  end
-  error(string.format("the range table at 0x%X is not read the way this module knows", at), 0)
+  error(string.format("another module replaced the range table read at 0x%X (with Custom "
+    .. "Projectiles this needs version 1.8.22 or later)", at), 0)
 end
 
 -- FASM gets a fixed 64 KB for source, symbols and output: strip the script, pass only what it

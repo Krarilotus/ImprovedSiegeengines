@@ -2254,6 +2254,7 @@ templates.oilEnqueue = [[
 -- that is due, so the oil runs outwards tile by tile (all dropped when the tick counter jumps - a
 -- loaded game). Then GAME: the game's first six bytes, or the hook another module put there.
 templates.oilTick = [[
+  pushfd
   push eax
   push edx
   mov eax, [TICKS]
@@ -2319,6 +2320,7 @@ templates.oilTick = [[
 .done:
   popad
 .game:
+  popfd
   jmp GAME
 ]]
 
