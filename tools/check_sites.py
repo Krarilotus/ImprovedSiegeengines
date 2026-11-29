@@ -97,7 +97,7 @@ def check(name, e):
     cone = scan('AOB_CONE')
     btype, bowner, health = operand(cone, 'CONE_TYPE'), operand(cone, 'CONE_OWNER'), operand(cone, 'CONE_HEALTH')
     need(bowner - btype == 4, name + ' building layout')
-    acq = scan('AOB_ACQUIRE') + NUM['ACQUIRE_RANGE']
+    acq = scan('AOB_ACQUIRE', NUM['ACQUIRE_START']) + NUM['ACQUIRE_RANGE']
     expect(acq, BYTES['RANGE_READ'], 'RANGE_READ')
     rng = e.u32(acq + 3)
     ranges = [e.i32(rng + 4 * i) for i in (1, 2, 3, 0x25)]

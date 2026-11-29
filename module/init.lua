@@ -81,8 +81,10 @@ local CONE_OWNER = { 0x263, { 0x0F, 0xBF, 0x97 } }                  -- movsx edx
 
 -- acquireShootTarget: the range of every projectile, in tiles - the only code that reads the
 -- table. The Rebalancer replaces that instruction with a jump to its own per-unit ranges, which
--- read the same table again: then it is found in the code the jump leads to.
-local AOB_ACQUIRE = "83 EC 40 53 56 57 8B 7C 24 50 69 FF 90 04 00 00 8B F1 0F BF 84 37 AA 06 00 00"
+-- read the same table again: then it is found in the code the jump leads to. Found past its
+-- first six bytes, which Custom Projectiles rewrites.
+local AOB_ACQUIRE = "8B 7C 24 50 69 FF 90 04 00 00 8B F1 0F BF 84 37 AA 06 00 00"
+local ACQUIRE_START = -6
 local ACQUIRE_RANGE = 0x131
 local RANGE_READ = { 0x8B, 0x04, 0x85 }      -- mov eax, [eax*4 + ranges]
 local RANGE_SEARCH = 0x100                   -- how far into a replacement to look for it
@@ -998,7 +1000,11 @@ function bind.readTeams()
 end
 
 function bind.readRanges()
-  G.range = G.range or rangeTable(scan(AOB_ACQUIRE, "the shooting code"))
+  if G.range then return end
+  -- Custom Projectiles names the table while its own code replaces the instruction reading it.
+  local projectiles = modules["custom-projectiles"]
+  G.range = projectiles and projectiles.nativeRangeTable and projectiles:nativeRangeTable()
+    or rangeTable(scan(AOB_ACQUIRE, "the shooting code") + ACQUIRE_START)
 end
 
 -- The values every script may use; assemble() passes each script only its own.
@@ -1100,14 +1106,16 @@ local function enableStandingTargets()
 end
 
 -- setRandomShootLocation(unit, x, y, z): the random miss of a shot, ready at +0x286 just before
--- the height is clamped (cmp edi, 8 / jge +7).
-local AOB_SCATTER = "51 8B 44 24 08 8B 54 24 0C 69 C0 90 04 00 00 53 55 56 8D 34 08"
+-- the height is clamped (cmp edi, 8 / jge +7). Found past its first five bytes, which Custom
+-- Projectiles rewrites.
+local AOB_SCATTER = "8B 54 24 0C 69 C0 90 04 00 00 53 55 56 8D 34 08"
+local SCATTER_START = -5
 local SCATTER_HOOK = { 0x286, { 0x83, 0xFF, 0x08, 0x7D, 0x07 } }
 local SCATTER_TYPE = { 0x63, { 0x0F, 0xB7, 0x86, 0xA2, 0x06, 0x00, 0x00 } }
 
 local function enableScatter()
   bind.readPlayers()
-  local scatter = scan(AOB_SCATTER, "the siege engines' aim")
+  local scatter = scan(AOB_SCATTER, "the siege engines' aim") + SCATTER_START
   expectBytes(scatter + SCATTER_HOOK[1], SCATTER_HOOK[2], "the siege engines' aim")
   expectBytes(scatter + SCATTER_TYPE[1], SCATTER_TYPE[2], "the siege engines' aim")
   local site = scatter + SCATTER_HOOK[1]
