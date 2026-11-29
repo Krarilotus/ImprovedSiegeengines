@@ -1261,9 +1261,15 @@ local function enableOil()
     "the flammability test")
   local damage = scan(OILAT.AOB_BUILDING_DAMAGE, "the building damage")
 
-  local entities = scan(OILAT.AOB_ENTITIES, "the entity update") - OILAT.ENTITIES_PROLOGUE_SIZE
-  expectBytes(entities, OILAT.ENTITIES_PROLOGUE[2], "the entity update entry (already changed or unsupported)")
-  local game = assemble(templates.oilGame, { RESUME = entities + OILAT.ENTITIES_PROLOGUE_SIZE })
+  -- Custom Projectiles owns the entity update entry and chains this module's code there.
+  local projectiles = modules["custom-projectiles"]
+  local owner = projectiles and projectiles.hookEntityUpdate
+  local entities, game
+  if not owner then
+    entities = scan(OILAT.AOB_ENTITIES, "the entity update") - OILAT.ENTITIES_PROLOGUE_SIZE
+    expectBytes(entities, OILAT.ENTITIES_PROLOGUE[2], "the entity update entry (already changed or unsupported)")
+    game = assemble(templates.oilGame, { RESUME = entities + OILAT.ENTITIES_PROLOGUE_SIZE })
+  end
   G.oil = core.allocate(0x100, true)
   wr32(G.oil + 0x00, O.oilAim and 1 or 0)
   wr32(G.oil + 0x04, O.oilSpread and 1 or 0)
@@ -1305,10 +1311,15 @@ local function enableOil()
   v.RESUME = auto + OILAT.AUTO_OIL_TAKE[1] + OILAT.AUTO_OIL_TAKE_SIZE
   local take = assemble(templates.oilAuto, v)
 
-  v.GAME = game
-  local tick = assemble(templates.oilTick, v)
-
-  patch(entities, jumpCode(entities, tick, OILAT.ENTITIES_PROLOGUE_SIZE), OILAT.ENTITIES_PROLOGUE_SIZE)
+  local function tick(original)
+    v.GAME = original
+    return assemble(templates.oilTick, v)
+  end
+  if owner then
+    projectiles:hookEntityUpdate(tick)
+  else
+    patch(entities, jumpCode(entities, tick(game), OILAT.ENTITIES_PROLOGUE_SIZE), OILAT.ENTITIES_PROLOGUE_SIZE)
+  end
   patch(pour, jumpCode(pour, throw, OILAT.ENGINEER_POUR_SIZE), OILAT.ENGINEER_POUR_SIZE)
   patch(auto + OILAT.AUTO_OIL_TAKE[1], jumpCode(auto + OILAT.AUTO_OIL_TAKE[1], take, OILAT.AUTO_OIL_TAKE_SIZE),
     OILAT.AUTO_OIL_TAKE_SIZE)
