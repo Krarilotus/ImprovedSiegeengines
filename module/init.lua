@@ -1209,6 +1209,18 @@ local function enableTents()
     jumpCode(location + LOCATION_HOOK[1], inLocation, LOCATION_HOOK_SIZE), LOCATION_HOOK_SIZE)
   patch(angle, jumpCode(angle, angleWrapper, 5), 5)
   patch(suitable, jumpCode(suitable, suitableWrapper, 5), 5)
+
+  -- A loaded map or save is a new timeline: the threat list and the castle are read again at
+  -- its first tent search, as in a fresh process.
+  local function forget()
+    wr32(G.data + 0x78, 0x7FFFFFFF)
+    wr32(G.data + 0x7C, 0x7FFFFFFF)
+  end
+  modules["map-extensions"]:registerSection("improved-siegeengines-tents", {
+    initialize = forget,
+    deserialize = forget,
+    serialize = function() end,
+  })
 end
 
 local function freeTileSearch()
