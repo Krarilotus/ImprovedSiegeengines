@@ -103,8 +103,9 @@ templates.clearAt = [[
 
 -- harassBuildingsWithSiegeAI, where the game is about to start its own direction-by-direction
 -- search: esi = the unit (UnitsState relative), ebp = its owner, ecx = the projectile kind
--- (2 catapult, 3 trebuchet). A target found here is shot the game's own way (SHOOT), with the
--- engine turned to face it first, as the game's own search does when it finds one.
+-- (2 catapult, 3 trebuchet; the unit type is ecx + 37). A target found here is shot the game's
+-- own way (SHOOT), with the engine turned to face it first, as the game's own search does when
+-- it finds one.
 templates.catapultHook = [[
   cmp dword [D + 0x00], 0
   je .vanilla
@@ -115,7 +116,7 @@ templates.catapultHook = [[
 .go:
   pushad
   mov [D + 0x28], ebp
-  mov eax, [RANGE + ecx*4]
+  mov eax, [RANGE + ecx*4 + 37*4]
   sub eax, 2
   jle .none
   mov [D + 0x30], eax
@@ -298,7 +299,6 @@ templates.walkCheck = [[
   cmp edx, LAST
   jg .go
   pushad
-  sub edx, FIRST - 2
   mov eax, [RANGE + edx*4]
   sub eax, 2
   jle .none
@@ -470,8 +470,7 @@ templates.catapultSearch = [[
 ---------------------------------------------------------------------------------------
 
 -- Enemy troops that could hit a siege engine, for the tribe owner in [D+0x80]: x, y and the
--- squared reach, 12 bytes each. TK[type] is 0 (not a threat), 0xFF00 (melee) or a projectile
--- whose reach the game's range table gives.
+-- squared reach, 12 bytes each. TK[type] is the reach in tiles, 0 for no threat.
 templates.threats = [[
   push ebx
   push esi
@@ -504,13 +503,6 @@ templates.threats = [[
   mov eax, [TK + eax*4]
   test eax, eax
   jz .next
-  cmp eax, 0xFF00
-  jne .ranged
-  mov eax, MELEE
-  jmp .reach
-.ranged:
-  mov eax, [RANGE + eax*4]
-.reach:
   imul eax, eax
   cmp edi, MAXTHREATS
   jge .done
@@ -749,21 +741,9 @@ templates.prepareTent = [[
   jmp .out
 .engine:
   mov eax, [ENG_UT + ecx*4]
-  mov edx, 2
-  cmp eax, 39
-  je .proj
-  mov edx, 3
-  cmp eax, 40
-  je .proj
-  mov edx, 4
-  cmp eax, 41
-  je .proj
-  mov edx, 0x25
-  cmp eax, 77
-  je .proj
-  jmp .out
-.proj:
-  mov ebx, [RANGE + edx*4]
+  cmp eax, 79
+  ja .out
+  mov ebx, [RANGE + eax*4]
   sub ebx, MARGIN
   cmp ebx, 3
   jl .out

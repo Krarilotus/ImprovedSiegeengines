@@ -79,12 +79,11 @@ local CONE_TYPE = { 0x24E, { 0x0F, 0xBF, 0x8F } }                   -- movsx ecx
 local CONE_HEALTH = { 0x255, { 0x83, 0x3C, 0x8D } }                 -- cmp [ecx*4 + table], 0
 local CONE_OWNER = { 0x263, { 0x0F, 0xBF, 0x97 } }                  -- movsx edx, [edi + owner]
 
--- acquireShootTarget: the range of every projectile, in tiles - the only code that reads the
--- table. Found past its first six bytes, which Custom Projectiles rewrites.
-local AOB_ACQUIRE = "8B 7C 24 50 69 FF 90 04 00 00 8B F1 0F BF 84 37 AA 06 00 00"
-local ACQUIRE_START = -6
-local ACQUIRE_RANGE = 0x131
-local RANGE_READ = { 0x8B, 0x04, 0x85 }      -- mov eax, [eax*4 + ranges]
+-- The game's range check by ranged unit type: crossbowmen read the crossbow bolt's entry of the
+-- range table (tiles by projectile). Rebalancer and Custom Projectiles rewrite the table read in
+-- acquireShootTarget, not this one.
+local AOB_XBOW_RANGE = "83 FB 17 75 0B 8B 0D ? ? ? ? 0F AF C9 EB 44 83 FB 46"
+local XBOW_RANGE = { 0x05, { 0x8B, 0x0D } }  -- mov ecx, [crossbow bolt range]
 
 -- placeSiegeTentsAndAssignEngineers: the two ways a siege tent is placed.
 local AOB_TENTS = "83 EC 10 89 4C 24 08 8B 4C 24 14 0F BE 81 ? ? ? ?"
@@ -258,6 +257,7 @@ local WIDE_STRIDE = 0x177BC
 
 local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
 local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
+local UNIT_TYPES = 80
 
 -- Troop slots in the AI's attack troop list (aiTribeIDs).
 local SLOT_DIGGERS = { 0x11 }
@@ -272,13 +272,11 @@ local SLOT_ATTACK = { 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xBE, 0xBF
 -- Archers, crossbowmen, Arab archers, slingers, horse archers, fire throwers.
 local RANGED_TROOPS = { [22] = true, [23] = true, [70] = true, [72] = true, [74] = true, [76] = true }
 
--- Who could hit a siege engine: a projectile id (its reach is the game's range table) or melee.
-local MELEE = 0xFF00
-local THREAT_KIND = {
-  [22] = 1, [23] = 7, [70] = 1, [72] = 0x21, [74] = 1, [76] = 0x22,       -- ranged troops
-  [24] = MELEE, [25] = MELEE, [26] = MELEE, [27] = MELEE, [28] = MELEE, [37] = MELEE,
-  [55] = MELEE, [71] = MELEE, [73] = MELEE, [75] = MELEE,
-}
+-- The projectile of each ranged unit type: its entry in the game's range table.
+local PROJECTILE = { [22] = 1, [23] = 7, [70] = 1, [72] = 0x21, [74] = 1, [76] = 0x22,
+  [39] = 2, [40] = 3, [41] = 4, [77] = 0x25 }
+-- Melee troops that could hit a siege engine.
+local MELEE_THREATS = { 24, 25, 26, 27, 28, 37, 55, 71, 73, 75 }
 
 -- The castle a ranged engine's tent is measured from and its engines shoot first: walls plus
 -- these fortified buildings (gatehouses, drawbridge, towers). The keep's doors (71-73) are left
@@ -332,22 +330,6 @@ end
 local function callTarget(at, purpose)
   expectBytes(at, { 0xE8 }, purpose)
   return relative(at)
-end
-
-local function matches(address, bytes)
-  for index, value in ipairs(bytes) do
-    if byte(address + index - 1) ~= value then return false end
-  end
-  return true
-end
-
--- The projectile range table, read where the game reads it. Another module's replacement of
--- that instruction is not followed.
-local function rangeTable(acquire)
-  local at = acquire + ACQUIRE_RANGE
-  if matches(at, RANGE_READ) then return rd32(at + #RANGE_READ) end
-  error(string.format("another module replaced the range table read at 0x%X (with Custom "
-    .. "Projectiles this needs version 1.8.22 or later)", at), 0)
 end
 
 -- FASM gets a fixed 64 KB for source, symbols and output: strip the script, pass only what it
@@ -991,12 +973,24 @@ function bind.readTeams()
   G.teams = G.teams or rd32(scan(AOB_TEAMS, "the team table") + TEAMS_OPERAND)
 end
 
+-- Reach in tiles by unit type: G.range for every ranged unit, G.threatReach for the troops that
+-- could hit a siege engine (0 for the others). Filled once every module is enabled, from
+-- Rebalancer's applied ranges or else the game's range table.
 function bind.readRanges()
   if G.range then return end
-  -- Custom Projectiles names the table while its own code replaces the instruction reading it.
-  local projectiles = modules["custom-projectiles"]
-  G.range = projectiles and projectiles.nativeRangeTable and projectiles:nativeRangeTable()
-    or rangeTable(scan(AOB_ACQUIRE, "the shooting code") + ACQUIRE_START)
+  local purpose = "the unit ranges"
+  local ranges = operand(scan(AOB_XBOW_RANGE, purpose), XBOW_RANGE, purpose) - PROJECTILE[23] * 4
+  G.range = core.allocate(UNIT_TYPES * 4, true)
+  G.threatReach = core.allocate(UNIT_TYPES * 4, true)
+  hooks.registerHookCallback("afterInit", function()
+    local rebalancer = modules.rebalancer
+    local applied = rebalancer and rebalancer.getUnitRanges and rebalancer:getUnitRanges()
+    for kind, projectile in pairs(PROJECTILE) do
+      wr32(G.range + kind * 4, applied and applied[kind] or rd32(ranges + projectile * 4))
+    end
+    for kind in pairs(RANGED_TROOPS) do wr32(G.threatReach + kind * 4, rd32(G.range + kind * 4)) end
+    for _, kind in ipairs(MELEE_THREATS) do wr32(G.threatReach + kind * 4, MELEE_REACH) end
+  end)
 end
 
 -- The values every script may use; assemble() passes each script only its own.
@@ -1146,14 +1140,11 @@ local function enableTents()
   expectBytes(location + LOCATION_HOOK[1], LOCATION_HOOK[2], "the siege tent location search")
   local engineers = scan(AOB_ENGINEERS, "the siege engine types")
 
-  -- tables lua fills once: threat kinds by unit type, fortified building types
-  local tk = core.allocate(4 * 80, true)
-  for kind, value in pairs(THREAT_KIND) do wr32(tk + 4 * kind, value) end
   local dist = core.allocate(400 * 400 * 2, true)
   local threats = core.allocate(12 * MAX_THREATS, true)
 
-  local v = values({ TK = tk, DIST = dist, THREATS = threats,
-    MELEE = MELEE_REACH, MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
+  local v = values({ TK = G.threatReach, DIST = dist, THREATS = threats,
+    MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
     ENG_UT = operand(engineers, ENGINEERS_UNIT_TYPES, "the siege engine types"),
     ENG_BT = operand(engineers, ENGINEERS_TENT_TYPES, "the siege tent types"),
     THREE = three, TID = tribeId, FOUND = find + SPOT_FOUND[1], CONTINUE = find + SPOT_FOUND[1] + 6,
@@ -1216,7 +1207,6 @@ end
 -- both types and chains on to whatever the table held.
 local WALK_TYPES = { UT.CATAPULT, UT.TREBUCHET }
 local WALK_EVERY = 15                        -- every 16 ticks, staggered by unit
-local UNIT_TYPES = 80
 
 local function enableWalking()
   bind.readTick()

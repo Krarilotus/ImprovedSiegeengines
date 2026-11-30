@@ -97,9 +97,7 @@ def check(name, e):
     cone = scan('AOB_CONE')
     btype, bowner, health = operand(cone, 'CONE_TYPE'), operand(cone, 'CONE_OWNER'), operand(cone, 'CONE_HEALTH')
     need(bowner - btype == 4, name + ' building layout')
-    acq = scan('AOB_ACQUIRE', NUM['ACQUIRE_START']) + NUM['ACQUIRE_RANGE']
-    expect(acq, BYTES['RANGE_READ'], 'RANGE_READ')
-    rng = e.u32(acq + 3)
+    rng = operand(scan('AOB_XBOW_RANGE'), 'XBOW_RANGE') - 7 * 4
     ranges = [e.i32(rng + 4 * i) for i in (1, 2, 3, 0x25)]
     tents = scan('AOB_TENTS')
     angle = call(tents + NUM['TENTS_ANGLE_CALL'], 'angle call')
