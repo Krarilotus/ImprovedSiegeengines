@@ -10,10 +10,12 @@
     catapult search
       0x20 x  0x24 y  0x28 owner  0x2C target player  0x30 reach  0x34 reach^2
       0x38 best score  0x3C best tile  0x40 best x  0x44 best y  0x48 own team  0x4C row
-      0x50 distance^2  0x54 civilian penalty
+      0x50 distance^2  0x54 civilian penalty  0x14 the row's half width
+      0x58 the engine (UnitsState relative) whose walking search left its target here, at tick 0x5C
     tents
       0x60 band on  0x64 band low  0x68 band high  0x6C tribe owner  0x74 distance map player
-      0x78 distance map tick  0x7C threat list tick  0x80 threat list owner  0x84 threats
+      0x78 tick its castle was last compared  0x70 castle cells in SEEDS  0x7C threat list tick
+      0x80 threat list owner  0x84 threats
       0x88 saved ecx  0x8C/0x90 narrow band  0x94/0x98 wide band  0x9C castle found
     docking
       0xA0 unit  0xA4 best dock  0xA8 best distance  0xAC/0xB0 wall x/y  0xB4/0xB8 unit x/y
@@ -23,7 +25,7 @@
       0x100 unit  0x104/0x108 x/y  0x10C target player  0x110 radius  0x114 tests
       0x118 owner  0x11C team  0x120 wall  0xFC dock found
     lua
-      0x130 player
+      0x130 player  0x134 shields or towers to order  0x138 engineers to send
     diagnostics
       0x1F0 log the catapults' targets    0x1F4 the engine that just chose one (UnitsState relative)
       0x1F8 other enemies than the besieged player may be shot (ranked after his)
@@ -103,8 +105,11 @@ templates.clearAt = [[
 
 -- harassBuildingsWithSiegeAI, where the game is about to start its own direction-by-direction
 -- search: esi = the unit (UnitsState relative), ebp = its owner, ecx = the projectile kind
--- (2 catapult, 3 trebuchet). A target found here is shot the game's own way (SHOOT), with the
--- engine turned to face it first, as the game's own search does when it finds one.
+-- (2 catapult, 3 trebuchet; the unit type is ecx + 37). A target found here is shot the game's
+-- own way (SHOOT), with the engine turned to face it first, as the game's own search does when
+-- it finds one. An engine the walking check stopped this tick takes the target that check found.
+-- With the log on, an engine's pick goes to lua (PICKLOG) only when its target tile changed
+-- (PICKED: the last tile per unit, PICKS units).
 templates.catapultHook = [[
   cmp dword [D + 0x00], 0
   je .vanilla
@@ -114,8 +119,17 @@ templates.catapultHook = [[
   jne .vanilla
 .go:
   pushad
+  cmp esi, [D + 0x58]
+  jne .search
+  mov eax, [TICKS]
+  cmp eax, [D + 0x5C]
+  jne .search
+  mov dword [D + 0x58], 0
+  jmp .found
+.search:
+  mov dword [D + 0x58], 0
   mov [D + 0x28], ebp
-  mov eax, [RANGE + ecx*4]
+  mov eax, [RANGE + ecx*4 + 37*4]
   sub eax, 2
   jle .none
   mov [D + 0x30], eax
@@ -129,8 +143,21 @@ templates.catapultHook = [[
   call SEARCH
   test eax, eax
   jz .none
+.found:
   cmp dword [D + 0x1F0], 0
   je .noLog
+  mov eax, esi
+  sub eax, US
+  xor edx, edx
+  mov ecx, 0x490
+  div ecx
+  cmp eax, PICKS
+  jae .log
+  mov edx, [D + 0x3C]
+  cmp [PICKED + eax*4], edx
+  je .noLog
+  mov [PICKED + eax*4], edx
+.log:
   mov [D + 0x1F4], esi
   call PICKLOG
 .noLog:
@@ -261,13 +288,28 @@ templates.livePlayer = [[
   ret
 ]]
 
--- In the unit update table for catapults and trebuchets (cdecl, no arguments; the unit is the
--- current unit). Every 16 ticks an AI engine that walks (state 1 or 0x65) or creeps forward in
--- the AI's siege steps (9) runs the module's target search; with a target in range it stops
--- walking and goes idle (state 0, no wait), so that this same tick the game's idle code calls
--- harassBuildingsWithSiegeAI, whose hooked start finds the target again and shoots it. Then
--- whatever update function the table held runs.
+-- In the unit update table for catapults, trebuchets and fire ballistas (cdecl, no arguments; the
+-- unit is the current unit). Every 16 ticks an AI engine that walks (state 1 or 0x65) or creeps
+-- forward in the AI's siege steps (9) looks for a target from where it stands, once; with one it
+-- stops walking and takes the target the way the game's idle code would. Then whatever update
+-- function the table held runs.
+-- Catapults and trebuchets run the module's target search and go idle (state 0, no wait); in the
+-- same unit update the idle code calls harassBuildingsWithSiegeAI, whose hooked start takes the
+-- target left in D (0x58/0x5C) instead of searching again. Every call clears that mark first, so
+-- it lasts only for the update of the unit that left it.
+-- A fire ballista (only when ACQUIRE is passed) with its crew runs the checks of the game's idle
+-- AI fire ballista, with the gate (GATEAT) and radius (RADIUSAT) read from that code as it is now:
+-- with its closest enemy within the gate, acquireShootTarget for an enemy unit in range
+-- (targetingType SEARCHING, put back when it finds none), which aims the ballista; else
+-- aiFindBuildingToAttack for a burnable enemy building within the radius, taken only when it
+-- stands and its centre is within the firing range, the aim state's own test. With one, the
+-- update the table held runs at once with the ballista idle and one tick of wait left, so the idle
+-- code does its own resets, ends the wait and returns, as it does on the tick it aims. Then the
+-- idle code's next step: the aim state (AIMING) for a unit; for a building the building target
+-- (BUILDINGTARGET) and harassBuildingsWithSiegeAI, then the aim state. The aiming begins with the
+-- next update, as after the idle code.
 templates.walkCheck = [[
+  mov dword [D + 0x58], 0
   cmp dword [D + 0x00], 0
   je .go
   mov eax, [CURRENT]
@@ -293,12 +335,15 @@ templates.walkCheck = [[
   cmp dword [AITYPE + edx], 0
   je .go
   movsx edx, word [U_TYPE + ecx]
-  cmp edx, FIRST
-  jl .go
-  cmp edx, LAST
-  jg .go
   pushad
-  sub edx, FIRST - 2
+if defined ACQUIRE
+  cmp edx, BALLISTA
+  je .ballista
+end if
+  cmp edx, FIRST
+  jl .none
+  cmp edx, LAST
+  jg .none
   mov eax, [RANGE + edx*4]
   sub eax, 2
   jle .none
@@ -312,16 +357,15 @@ templates.walkCheck = [[
   movsx eax, word [U_TARGETP + ecx]
   call LIVE
   mov [D + 0x2C], eax
+  mov dword [D + 0x58], 0
   call SEARCH
   test eax, eax
   jz .none
-  push dword [CURRENT]
-  mov ecx, US
-  call STOP
-  mov eax, [CURRENT]
-  imul eax, eax, 0x490
-  mov word [U_ORDER + eax], 0
-  mov dword [U_COOLDOWN + eax], 0
+  call .halt
+  add eax, US
+  mov [D + 0x58], eax
+  mov eax, [TICKS]
+  mov [D + 0x5C], eax
 .none:
   popad
 .go:
@@ -329,6 +373,101 @@ templates.walkCheck = [[
   imul eax, eax, 0x490
   movsx eax, word [U_TYPE + eax]
   jmp dword [ORIGINALS + eax*4]
+
+; stops the current unit and leaves it idle with no wait: eax = unit * 0x490
+.halt:
+  push dword [CURRENT]
+  mov ecx, US
+  call STOP
+  mov eax, [CURRENT]
+  imul eax, eax, 0x490
+  mov word [U_ORDER + eax], 0
+  mov dword [U_COOLDOWN + eax], 0
+  ret
+
+if defined ACQUIRE
+.ballista:
+  mov esi, ecx
+  cmp word [MANNED + esi], MANNEDBY
+  jne .none
+  movsx eax, word [U_ENEMY + esi]
+  movsx edx, word [GATEAT]
+  cmp eax, edx
+  jg .building
+  movzx ebx, word [U_TARGETING + esi]
+  mov word [U_TARGETING + esi], SEARCHING
+  push dword [CURRENT]
+  mov ecx, US
+  call ACQUIRE
+  test eax, eax
+  jnz .aimUnit
+  mov [U_TARGETING + esi], bx
+.building:
+  movsx eax, byte [RADIUSAT]
+  push eax
+  movsx eax, word [U_Y + esi]
+  push eax
+  movsx eax, word [U_X + esi]
+  push eax
+  movsx eax, word [U_OWNER + esi]
+  push eax
+  mov ecx, BS
+  call FINDBUILDING
+  test eax, eax
+  jz .none
+  mov edi, eax
+  imul ebx, eax, 0x32C
+  cmp word [BSTATE + ebx], 2
+  jne .none
+  mov ecx, [BSIZE + ebx]
+  sar ecx, 1
+  movsx eax, word [BPOSX + ebx]
+  add eax, ecx
+  movsx edx, word [U_X + esi]
+  sub eax, edx
+  imul eax, eax
+  movsx edx, word [BPOSY + ebx]
+  add edx, ecx
+  movsx ecx, word [U_Y + esi]
+  sub edx, ecx
+  imul edx, edx
+  add eax, edx
+  mov ecx, [RANGE + BALLISTA*4]
+  imul ecx, ecx
+  cmp eax, ecx
+  jg .none
+  call .idleOnce
+  mov word [U_TARGETING + eax], BUILDINGTARGET
+  mov [U_TARGET + eax], di
+  mov ecx, [BUIDS + ebx]
+  mov [U_BUID + eax], ecx
+  mov word [U_SHOT + eax], 0xFFFF
+  push dword [CURRENT]
+  mov ecx, US
+  call HARASS
+  test eax, eax
+  jz .done
+  mov eax, [CURRENT]
+  imul eax, eax, 0x490
+  mov word [U_ORDER + eax], AIMING
+  jmp .done
+.aimUnit:
+  call .idleOnce
+  mov word [U_ORDER + eax], AIMING
+.done:
+  popad
+  ret
+
+; the update the table held, once, with the unit idle and one tick of wait left: eax = unit * 0x490
+.idleOnce:
+  call .halt
+  mov dword [U_COOLDOWN + eax], 0xFFFFFFFF
+  movsx eax, word [U_TYPE + eax]
+  call dword [ORIGINALS + eax*4]
+  mov eax, [CURRENT]
+  imul eax, eax, 0x490
+  ret
+end if
 ]]
 
 templates.catapultSearch = [[
@@ -344,6 +483,7 @@ templates.catapultSearch = [[
   mov [D + 0x34], eax
   mov dword [D + 0x38], 0x7FFFFFFF
   mov dword [D + 0x3C], 0
+  mov dword [D + 0x14], 0
   mov ebp, [D + 0x30]
   neg ebp
 .row:
@@ -354,18 +494,46 @@ templates.catapultSearch = [[
   cmp eax, 400
   jae .nextRow
   mov [D + 0x4C], eax
-  mov edi, [D + 0x30]
+  ; a row no nearer than the best target so far has nothing better, nor have the rows after it
+  ; once past the engine's own
+  mov eax, ebp
+  imul eax, eax
+  cmp eax, [D + 0x38]
+  jl .inRow
+  test ebp, ebp
+  jg .done
+  jmp .nextRow
+.inRow:
+  ; the row's half width: the largest dx with dx^2 + dy^2 <= reach^2
+  mov edx, [D + 0x34]
+  sub edx, eax
+  mov ecx, [D + 0x14]
+.wider:
+  lea edi, [ecx + 1]
+  imul edi, edi
+  cmp edi, edx
+  jg .narrower
+  inc ecx
+  jmp .wider
+.narrower:
+  mov edi, ecx
+  imul edi, edi
+  cmp edi, edx
+  jle .width
+  dec ecx
+  jmp .narrower
+.width:
+  mov [D + 0x14], ecx
+  mov edi, ecx
   neg edi
 .col:
-  cmp edi, [D + 0x30]
+  cmp edi, [D + 0x14]
   jg .nextRow
   mov eax, edi
   imul eax, eax
   mov edx, ebp
   imul edx, edx
   add eax, edx
-  cmp eax, [D + 0x34]
-  jg .nextCol
   cmp eax, [D + 0x38]
   jge .nextCol
   mov [D + 0x50], eax
@@ -470,8 +638,7 @@ templates.catapultSearch = [[
 ---------------------------------------------------------------------------------------
 
 -- Enemy troops that could hit a siege engine, for the tribe owner in [D+0x80]: x, y and the
--- squared reach, 12 bytes each. TK[type] is 0 (not a threat), 0xFF00 (melee) or a projectile
--- whose reach the game's range table gives.
+-- squared reach, 12 bytes each. TK[type] is the reach in tiles, 0 for no threat.
 templates.threats = [[
   push ebx
   push esi
@@ -504,13 +671,6 @@ templates.threats = [[
   mov eax, [TK + eax*4]
   test eax, eax
   jz .next
-  cmp eax, 0xFF00
-  jne .ranged
-  mov eax, MELEE
-  jmp .reach
-.ranged:
-  mov eax, [RANGE + eax*4]
-.reach:
   imul eax, eax
   cmp edi, MAXTHREATS
   jge .done
@@ -534,46 +694,50 @@ templates.threats = [[
   ret
 ]]
 
--- How far every tile is from the castle of the player in [D+0x74] (its walls and fortified
--- buildings), in fifths of a tile: a two-pass chamfer over the 400x400 grid, y * 400 + x.
-templates.distanceMap = [[
+-- castleSeeds(player), stdcall: the cells (y * 400 + x) of that player's walls and fortified
+-- buildings, the ones distanceMap starts from, in the same order: SEEDS, [D+0x70] of them.
+-- eax = 1 when they are exactly the cells already in SEEDS.
+templates.castleSeeds = [[
   push ebx
   push esi
   push edi
   push ebp
-  mov dword [D + 0x9C], 0
+  sub esp, 8
+  xor esi, esi
+  xor edi, edi
   xor ebp, ebp
+  mov dword [esp], 0
 .iy:
-  cmp ebp, 400
-  jge .forward
-  lea eax, [ebp + ebp*2]
-  mov esi, [ROWS + eax*4]
-  mov edi, ebp
-  imul edi, edi, 400
-  xor ebx, ebx
+  mov eax, [esp]
+  cmp eax, 400
+  jge .done
+  lea edx, [eax + eax*2]
+  mov edx, [ROWS + edx*4]
+  sub edx, ebp
+  mov [esp + 4], edx
+  lea ebx, [ebp + 400]
 .ix:
-  cmp ebx, 400
+  cmp ebp, ebx
   jge .iny
-  lea ecx, [edi + ebx]
-  mov word [DIST + ecx*2], 30000
-  cmp byte [VALID + ecx], 0
+  cmp byte [VALID + ebp], 0
   je .inx
-  lea edx, [esi + ebx]
-  mov eax, [FLAGS + edx*4]
+  mov ecx, [esp + 4]
+  add ecx, ebp
+  mov eax, [FLAGS + ecx*4]
   test eax, 0x100
   jz .ib
   test eax, 2
   jnz .inx
-  movzx eax, byte [WOWNER + edx]
+  movzx eax, byte [WOWNER + ecx]
   and eax, 7
   inc eax
-  cmp eax, [D + 0x74]
+  cmp eax, [esp + 0x1C]
   jne .inx
-  jmp .zero
+  jmp .seed
 .ib:
   test eax, 0x10000400
   jz .inx
-  movsx eax, word [BIDS + edx*2]
+  movsx eax, word [BIDS + ecx*2]
   test eax, eax
   jle .inx
   imul eax, eax, 0x32C
@@ -583,17 +747,66 @@ templates.distanceMap = [[
   cmp byte [FORT + edx], 0
   je .inx
   movsx eax, word [BOWNER + eax]
-  cmp eax, [D + 0x74]
+  cmp eax, [esp + 0x1C]
   jne .inx
-.zero:
-  mov word [DIST + ecx*2], 0
-  mov dword [D + 0x9C], 1
+.seed:
+  cmp esi, [D + 0x70]
+  jae .differ
+  cmp [SEEDS + esi*4], ebp
+  je .same
+.differ:
+  mov edi, 1
+.same:
+  mov [SEEDS + esi*4], ebp
+  inc esi
 .inx:
-  inc ebx
+  inc ebp
   jmp .ix
 .iny:
-  inc ebp
+  inc dword [esp]
   jmp .iy
+.done:
+  cmp esi, [D + 0x70]
+  je .counted
+  mov edi, 1
+.counted:
+  mov [D + 0x70], esi
+  xor eax, eax
+  test edi, edi
+  sete al
+  add esp, 8
+  pop ebp
+  pop edi
+  pop esi
+  pop ebx
+  ret 4
+]]
+
+-- How far every cell is from the castle cells in SEEDS (castleSeeds), in fifths of a tile: a
+-- two-pass chamfer over the 400x400 grid, y * 400 + x.
+templates.distanceMap = [[
+  push ebx
+  push esi
+  push edi
+  push ebp
+  cld
+  mov edi, DIST
+  mov ecx, 80000
+  mov eax, 30000 * 0x10001
+  rep stosd
+  xor ecx, ecx
+.seed:
+  cmp ecx, [D + 0x70]
+  jge .seeded
+  mov eax, [SEEDS + ecx*4]
+  mov word [DIST + eax*2], 0
+  inc ecx
+  jmp .seed
+.seeded:
+  xor eax, eax
+  cmp dword [D + 0x70], 0
+  setne al
+  mov [D + 0x9C], eax
 .forward:
   cmp dword [D + 0x9C], 0
   je .out
@@ -749,21 +962,9 @@ templates.prepareTent = [[
   jmp .out
 .engine:
   mov eax, [ENG_UT + ecx*4]
-  mov edx, 2
-  cmp eax, 39
-  je .proj
-  mov edx, 3
-  cmp eax, 40
-  je .proj
-  mov edx, 4
-  cmp eax, 41
-  je .proj
-  mov edx, 0x25
-  cmp eax, 77
-  je .proj
-  jmp .out
-.proj:
-  mov ebx, [RANGE + edx*4]
+  cmp eax, 79
+  ja .out
+  mov ebx, [RANGE + eax*4]
   sub ebx, MARGIN
   cmp ebx, 3
   jl .out
@@ -776,12 +977,21 @@ templates.prepareTent = [[
   jg .out
   mov ecx, [TICKS]
   cmp ecx, [D + 0x78]
-  jne .map
+  jne .check
   cmp eax, [D + 0x74]
   je .have
-.map:
+.check:
   mov [D + 0x78], ecx
-  mov [D + 0x74], eax
+  push eax
+  push eax
+  call CASTLESEEDS
+  pop ecx
+  cmp ecx, [D + 0x74]
+  jne .map
+  test eax, eax
+  jnz .have
+.map:
+  mov [D + 0x74], ecx
   call DISTMAP
 .have:
   cmp dword [D + 0x9C], 0
@@ -880,7 +1090,8 @@ templates.tentOrig = [[
 ]]
 
 -- algFindAttackAngle, a tent spot the search reached: eax = its index. Takes the place of the
--- game's "never used" test (three == 0 and tribeID == 0).
+-- game's "never used" test (three == 0 and tribeID == 0). FOUND is the game's je after it:
+-- ZF set takes the spot through that branch, wherever another module points it.
 templates.tentSpot = [[
   cmp dword [D + 0x04], 0
   jne .mine
@@ -891,8 +1102,7 @@ templates.tentSpot = [[
   cmp dword [ecx + THREE], 0
   jne CONTINUE
   cmp dword [ecx + TID], 0
-  je FOUND
-  jmp CONTINUE
+  jmp FOUND
 .mine:
   push eax
   push ebx
@@ -950,6 +1160,9 @@ templates.tentSpot = [[
   pop edx
   pop ebx
   pop eax
+  mov ecx, eax
+  shl ecx, 5
+  cmp ecx, ecx
   jmp FOUND
 .reject:
   pop esi
@@ -1455,11 +1668,15 @@ templates.towerFind = [[
 
 -- The player's ([D+0x130]) shields, siege towers, ranged engines and engineers, for lua: LIST =
 -- count, then that many unit indices (at most 1023). The unit array is too long for lua to walk.
+-- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] = 1
+-- with an engineer (ENGINEERS on) to send. The flags are only ever set during the walk.
 templates.collect = [[
   push ebx
   push esi
   push edi
   xor edi, edi
+  mov [D + 0x134], edi
+  mov [D + 0x138], edi
   mov esi, UNITS + 0x490
   mov ebx, 1
 .unit:
@@ -1472,9 +1689,9 @@ templates.collect = [[
   jne .next
   movzx eax, word [esi + 0x8E]
   cmp eax, 60
-  je .take
+  je .order
   cmp eax, 58
-  je .take
+  je .tower
   cmp eax, 39
   je .take
   cmp eax, 40
@@ -1485,6 +1702,13 @@ templates.collect = [[
   je .take
   cmp eax, 30
   jne .next
+  or dword [D + 0x138], ENGINEERS
+  jmp .take
+.tower:
+  or dword [D + 0x134], TOWERS
+  jmp .take
+.order:
+  or dword [D + 0x134], SHIELDS
 .take:
   cmp edi, 1023
   jge .done
@@ -1543,15 +1767,26 @@ templates.collectTents = [[
   ret
 ]]
 
--- aiCommandSiegeEngineTribes(player), at its end: lua gives the shields and towers their
--- orders, then the game's epilogue.
+-- aiCommandSiegeEngineTribes(player), at its end: lua gives the shields, towers and engineers
+-- their orders, then the game's epilogue. Lua runs only when there is something to order: a shield
+-- or tower, or an engineer and a siege tent.
 templates.commandEnd = [[
   pushad
   mov eax, [esp + 0x48]
   mov [D + 0x130], eax
   call COLLECT
+  mov dword [TLIST], 0
+  cmp dword [D + 0x138], 0
+  je .tents
   call COLLECT_TENTS
+.tents:
+  cmp dword [D + 0x134], 0
+  jne .lua
+  cmp dword [TLIST], 0
+  je .done
+.lua:
   call LUA
+.done:
   popad
   pop edi
   pop esi
@@ -2249,8 +2484,9 @@ templates.oilEnqueue = [[
 
 -- updateEntities, once a tick, before the game's own: the queued oil fire and building damage
 -- that is due, so the oil runs outwards tile by tile (all dropped when the tick counter jumps - a
--- loaded game). Then the game's first six bytes.
+-- loaded game). Then GAME: the game's first six bytes, or the hook another module put there.
 templates.oilTick = [[
+  pushfd
   push eax
   push edx
   mov eax, [TICKS]
@@ -2316,6 +2552,12 @@ templates.oilTick = [[
 .done:
   popad
 .game:
+  popfd
+  jmp GAME
+]]
+
+-- updateEntities' first six bytes, then the rest of it.
+templates.oilGame = [[
   push ecx
   push ebx
   push ebp

@@ -20,7 +20,7 @@ for k, a1, a2 in re.findall(r'local (AOB_\w+) = "([^"]+)"\n\s*\.\. "([^"]+)"', s
 NUM = {k: int(v, 16) for k, v in re.findall(r'(?:local |^\s+)(\w+) = (-?0x[0-9A-Fa-f]+)\b', src, re.M)}
 NUM.update({k: int(v) for k, v in re.findall(r'local (\w+) = (-?\d+)\n', src)})
 SITE = {}
-for k, off, bytes_ in re.findall(r'(?:local |^\s+)(\w+) = \{ (0x[0-9A-F]+), \{ ([^}]*) \} \}', src, re.M):
+for k, off, bytes_ in re.findall(r'(?:local |^\s+)(\w+) = \{ (-?0x[0-9A-F]+), \{ ([^}]*) \} \}', src, re.M):
     SITE[k] = (int(off, 16), [int(b, 16) for b in bytes_.split(',')])
 BYTES = {k: [int(b, 16) for b in v.split(',')] for k, v in
          re.findall(r'local (\w+) = \{ (0x[0-9A-F]{2}(?:, 0x[0-9A-F]{2})+) \}', src)}
@@ -97,9 +97,7 @@ def check(name, e):
     cone = scan('AOB_CONE')
     btype, bowner, health = operand(cone, 'CONE_TYPE'), operand(cone, 'CONE_OWNER'), operand(cone, 'CONE_HEALTH')
     need(bowner - btype == 4, name + ' building layout')
-    acq = scan('AOB_ACQUIRE') + NUM['ACQUIRE_RANGE']
-    expect(acq, BYTES['RANGE_READ'], 'RANGE_READ')
-    rng = e.u32(acq + 3)
+    rng = operand(scan('AOB_XBOW_RANGE'), 'XBOW_RANGE') - 7 * 4
     ranges = [e.i32(rng + 4 * i) for i in (1, 2, 3, 0x25)]
     tents = scan('AOB_TENTS')
     angle = call(tents + NUM['TENTS_ANGLE_CALL'], 'angle call')
@@ -127,6 +125,25 @@ def check(name, e):
     need(leader == 0x5A, name + ' troop leader offset %X' % leader)
     first = operand(cmd, 'CMD_UNITS')
     maxu = (operand(cmd, 'CMD_LAST') - first) // 0x490 + 1
+    fb = scan('AOB_FIRE_BALLISTA')
+    units = first - 0x490 - 0x8E
+    need(operand(fb, 'FB_TARGETING') == units + 0x39C and operand(fb, 'FB_ENEMY') == units + 0x2A6
+         and operand(fb, 'FB_UNITS_STATE') == units - 0x614
+         and operand(fb, 'FB_BUILDINGS_STATE') == btype - 0xD2 - 0x14, name + ' fire ballista layout')
+    expect(fb + SITE['FB_RADIUS'][0], SITE['FB_RADIUS'][1], 'FB_RADIUS')
+    expect(fb + SITE['FB_AIMING'][0], SITE['FB_AIMING'][1], 'FB_AIMING')
+    fields = {k: operand(fb, k) - units for k in ('FB_CREW', 'FB_BUILDING_TARGET',
+                                                    'FB_TARGET', 'FB_TARGET_UID', 'FB_SHOT')}
+    need(fields['FB_BUILDING_TARGET'] == 0x39C and fields['FB_TARGET'] == 0x336
+         and all(0 <= v < 0x490 for v in fields.values())
+         and operand(fb, 'FB_BUILDING_UID') == btype - 0xD2 + 0xD8, name + ' fire ballista idle fields')
+    print('         fire ballista %X acquireShootTarget %X aiFindBuildingToAttack %X harass %X gate %X radius %d '
+          'crew %d targeting %d/%d aim state %d fields %s' % (fb,
+        call(fb + NUM['FB_ACQUIRE'], 'acquire'), call(fb + NUM['FB_FIND_BUILDING'], 'find building'),
+        call(fb + NUM['FB_HARASS'], 'harass'), e.u32(fb + NUM['FB_GATE']) & 0xFFFF,
+        e.b(fb + SITE['FB_RADIUS'][0] + 1, 1)[0], e.b(fb + SITE['FB_CREW'][0] + 7, 1)[0],
+        e.u32(fb + NUM['FB_SEARCH']) & 0xFFFF, e.u32(fb + SITE['FB_BUILDING_TARGET'][0] + 7) & 0xFFFF,
+        e.u32(fb + SITE['FB_AIMING'][0] + 3) & 0xFFFF, ' '.join('%s=%X' % (k[3:], v) for k, v in fields.items())))
     call(cmd + SITE['CMD_MOVE'][0], 'move'); call(cmd + SITE['CMD_ASSIGN'][0], 'assign')
     free = scan('AOB_FREE_TILE', NUM['FREE_TILE_START'])
     expect(free, BYTES['FREE_TILE_PROLOGUE'], 'FREE_TILE_PROLOGUE')
@@ -150,7 +167,7 @@ def check(name, e):
     expect(fire + SITE['FIRE_AT'][0], SITE['FIRE_AT'][1], 'FIRE_AT')
     expect(fire + SITE['FIRE_STRENGTH'][0], SITE['FIRE_STRENGTH'][1], 'FIRE_STRENGTH')
     fl = call(scan('AOB_CONE') + NUM['CONE_FLAMMABLE'], 'flammability')
-    expect(scan('AOB_ENTITIES'), SITE['ENTITIES_PROLOGUE'][1], 'ENTITIES_PROLOGUE')
+    expect(scan('AOB_ENTITIES') - len(SITE['ENTITIES_PROLOGUE'][1]), SITE['ENTITIES_PROLOGUE'][1], 'ENTITIES_PROLOGUE')
     print('         flammability %X fire strength at %X' % (fl, e.u32(fire + SITE['FIRE_STRENGTH'][0] + 3)))
     mv = scan('AOB_MOVE_COMMAND')
     for k in ('MOVE_LOCAL_PLAYER', 'MOVE_SFX'):
@@ -198,7 +215,7 @@ def check(name, e):
     if st: need(e.u32(st[0] + 4) == flags - 0x165160 + 0x363ED0, name + ' stuck test area map')
     sp = e.scan(RAOB['AOB_SPEED']); need(len(sp) == 1, '%s AOB_SPEED: %d hits' % (name, len(sp)))
     if sp: need(e.u32(e.u32(sp[0] + 4) + 58 * 4) in range(1, 10), name + ' tower speed')
-    d7 = e.scan('F6 04 5D ? ? ? ? 10 74 0D 83 BE'); need(len(d7) == 1 and e.u32(d7[0] + 3) == flags - 0x165160 + 0x301C80, '%s display bits %s' % (name, [hex(e.u32(x + 3)) for x in d7]))
+    d7 = e.scan(RAOB['AOB_TILE_BITS']); need(len(d7) == 1 and e.u32(d7[0] + 3) == flags - 0x165160 + 0x301C80, '%s display bits %s' % (name, [hex(e.u32(x + 3)) for x in d7]))
     dv = e.scan(RAOB['AOB_DRAW_VANISH']); need(len(dv) == 1, '%s AOB_DRAW_VANISH: %d hits' % (name, len(dv)))
     if dv:
         need(e.u32(dv[0] + 2) == first - 0x490 - 0x8E + 0x68, name + ' draw vanish operand')

@@ -15,6 +15,10 @@
      search above) shoots it.
      The search is for the engine's siege target player only; once that player's lord is dead
      it takes any enemy, so the engines go on with the next opponent.
+     A walking AI fire ballista checks every 16 ticks too, with the game's own target rules of
+     an idle AI fire ballista: an enemy unit in range, else a burnable enemy building whose
+     centre is in range. With one it stops and aims at it, as the game's idle code would.
+     Each engine searches once per check: a stopped engine shoots what its check found.
 
   2. Siege tents. Every tent spot the AI ever used stayed marked as used for the rest of the
      game, so in a long game the tents went further and further out. A spot is free again
@@ -44,12 +48,12 @@ local templates = require("templates")
 local MODULE_NAME = "improved-siegeengines"
 
 local DEFAULTS = {
-  catapults = { enabled = true, on_the_way = true, other_enemies = true, scatter = 50,
-    drop_destroyed = true },
-  tents = { free = true, range = true, variation = 10, engineers = true },
-  towers = { dock = true, orders = true, passengers = true, ai_passengers = true, passenger_lift = 4, passenger_slow = true },
-  shields = { enabled = true },
-  oil = { aim = true, spread = true, amount = 41, damage = true },
+  catapults = { enabled = false, on_the_way = false, other_enemies = false, scatter = 100,
+    drop_destroyed = false },
+  tents = { free = false, range = false, variation = 10, engineers = false },
+  towers = { dock = false, orders = false, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false },
+  shields = { enabled = false },
+  oil = { aim = false, spread = false, amount = 41, damage = false },
   diagnostics = { log = false },
 }
 
@@ -79,13 +83,11 @@ local CONE_TYPE = { 0x24E, { 0x0F, 0xBF, 0x8F } }                   -- movsx ecx
 local CONE_HEALTH = { 0x255, { 0x83, 0x3C, 0x8D } }                 -- cmp [ecx*4 + table], 0
 local CONE_OWNER = { 0x263, { 0x0F, 0xBF, 0x97 } }                  -- movsx edx, [edi + owner]
 
--- acquireShootTarget: the range of every projectile, in tiles - the only code that reads the
--- table. The Rebalancer replaces that instruction with a jump to its own per-unit ranges, which
--- read the same table again: then it is found in the code the jump leads to.
-local AOB_ACQUIRE = "83 EC 40 53 56 57 8B 7C 24 50 69 FF 90 04 00 00 8B F1 0F BF 84 37 AA 06 00 00"
-local ACQUIRE_RANGE = 0x131
-local RANGE_READ = { 0x8B, 0x04, 0x85 }      -- mov eax, [eax*4 + ranges]
-local RANGE_SEARCH = 0x100                   -- how far into a replacement to look for it
+-- The game's range check by ranged unit type: crossbowmen read the crossbow bolt's entry of the
+-- range table (tiles by projectile). Rebalancer and Custom Projectiles rewrite the table read in
+-- acquireShootTarget, not this one.
+local AOB_XBOW_RANGE = "83 FB 17 75 0B 8B 0D ? ? ? ? 0F AF C9 EB 44 83 FB 46"
+local XBOW_RANGE = { 0x05, { 0x8B, 0x0D } }  -- mov ecx, [crossbow bolt range]
 
 -- placeSiegeTentsAndAssignEngineers: the two ways a siege tent is placed.
 local AOB_TENTS = "83 EC 10 89 4C 24 08 8B 4C 24 14 0F BE 81 ? ? ? ?"
@@ -94,7 +96,7 @@ local TENTS_SUIT_CALL = 0x2FA               -- call placeSiegeTentOrTunnelAtSuit
 local TENT_PROLOGUE = { 0x53, 0x8B, 0x5C, 0x24, 0x08 }   -- push ebx; mov ebx, [esp+8]
 local ANGLE_FIND_CALL = 0x37                -- call algFindAttackAngle
 local SPOT_HOOK = { 0x1A1, { 0x8B, 0xC8, 0xC1, 0xE1, 0x05, 0x83, 0xB9 } }
-local SPOT_HOOK_SIZE = 0x1B
+local SPOT_HOOK_SIZE = 0x15                 -- up to the je, which stays the game's
 local SPOT_THREE = 0x1A8                    -- cmp [ecx + spots.three], 0
 local SPOT_TRIBE = { 0x1AF, { 0x83, 0xB9 } } -- cmp [ecx + spots.tribeID], 0
 local SPOT_FOUND = { 0x1B6, { 0x0F, 0x84 } } -- je <return the spot>
@@ -173,8 +175,9 @@ local OILAT = {
   OIL_POT_FIRE = 0xFC,
   FIRE_AT = { 0x4B, { 0x81, 0xF9, 0x8F, 0x01, 0x00, 0x00 } },   -- past the random nudge
   FIRE_STRENGTH = { 0x1A0, { 0x66, 0x89, 0x91 } },   -- mov [ecx + fire.strength], dx
-  -- updateEntities, once a tick: the oil flows on from here
-  AOB_ENTITIES = "51 53 55 56 8B F1 8B 0D",
+  -- updateEntities, once a tick: the oil flows on from here. The pattern starts after the
+  -- prologue, so it also matches when another module has hooked the prologue.
+  AOB_ENTITIES = "8B 0D ? ? ? ? B8 67 66 66 66 F7 E9 C1 FA 02 8B C2 C1 E8 1F 03 C2 8D 04 80 03 C0 2B C8 75 07 C7 46 08 19 00 00 00",
   ENTITIES_PROLOGUE = { 0x00, { 0x51, 0x53, 0x55, 0x56, 0x8B, 0xF1 } },
   ENTITIES_PROLOGUE_SIZE = 6,
   OIL_STEP = 3,            -- ticks the oil takes from one tile to the next
@@ -202,6 +205,9 @@ local OILAT = {
 -- first bytes, so it is found through a call (and called through their hooks).
 local AOB_UPDATE_CATAPULT = "83 EC 74 53 8B 1D ? ? ? ? 55 56"
 local CATAPULT_SET_DESTINATION = 0x87F
+local AOB_PLAYER_AIC = "69 C0 F4 39 00 00 8B 88 ? ? ? ? 69 C9 A4 02 00 00"
+-- The defense-row mapper body, after AIV Troop Behaviour's ten-byte hook.
+local AOB_UNIT_TYPE = "0F B7 88 ? ? ? ? 66 83 F9 01 0F BF 90 ? ? ? ? 75 09 0F BF 88 ? ? ? ? EB 03 0F BF C9"
 local AOB_TEAMS = "8B 0C 85 ? ? ? ? 8B 44 24 30 3B 0C 85 ? ? ? ?"
 local TEAMS_OPERAND = 0x03
 local AOB_TICKS = "8B 87 50 0A 00 00 8B 8F 98 09 00 00 8B 15"
@@ -217,13 +223,39 @@ local UPDATE_CURRENT_BYTE = { 0xA1 }
 local AOB_STOP_WALKING = "8B 44 24 04 69 C0 90 04 00 00 03 C1 33 C9 66 89 88 ? ? 00 00 66 89 88 ? ? 00 00 "
   .. "66 89 88 ? ? 00 00 66 89 88 ? ? 00 00 C2 04 00"
 local TILE_FLAGS_OPERAND = 0x03
+-- UpdateFireBallista, an idle AI fire ballista: the test for its crew, then targetingType 3 and with
+-- the closest enemy within the gate acquireShootTarget(unit) for an enemy unit in range, else
+-- aiFindBuildingToAttack(owner, x, y, radius) for a burnable enemy building, which becomes its
+-- building target for harassBuildingsWithSiegeAI(unit); on success the aim state.
+-- Rebalancer rewrites the gate and the radius. acquireShootTarget is found through this call, as
+-- other modules rewrite its first bytes.
+local FB = {
+  AOB_FIRE_BALLISTA = "66 C7 86 ? ? ? ? 03 00 66 81 BE ? ? ? ? ? ? 7F 14 A1 ? ? ? ? 50 B9 ? ? ? ? E8",
+  FB_CREW = { -0x51, { 0x66, 0x83, 0xBE } },                      -- cmp word [esi + crew], 2
+  FB_TARGETING = { 0x00, { 0x66, 0xC7, 0x86 } },    -- mov word [esi + targetingType], 3
+  FB_SEARCH = 0x07,
+  FB_ENEMY = { 0x09, { 0x66, 0x81, 0xBE } },        -- cmp word [esi + closest enemy], gate
+  FB_GATE = 0x10,
+  FB_UNITS_STATE = { 0x1A, { 0xB9 } },
+  FB_ACQUIRE = 0x1F,                                -- call acquireShootTarget
+  FB_RADIUS = { 0x48, { 0x6A } },                   -- push radius (tiles)
+  FB_BUILDINGS_STATE = { 0x4D, { 0xB9 } },
+  FB_FIND_BUILDING = 0x52,                          -- call aiFindBuildingToAttack
+  FB_BUILDING_TARGET = { 0x69, { 0x66, 0xC7, 0x81 } },   -- mov word [ecx + targetingType], 9
+  FB_TARGET = { 0x72, { 0x66, 0x89, 0x81 } },            -- mov [ecx + target], ax
+  FB_BUILDING_UID = { 0x7F, { 0x8B, 0x80 } },            -- mov eax, [eax + building uid]
+  FB_TARGET_UID = { 0x85, { 0x89, 0x81 } },              -- mov [ecx + target uid], eax
+  FB_SHOT = { 0x8B, { 0x66, 0x89, 0xB9 } },              -- mov [ecx + shot unit], di (-1)
+  FB_HARASS = 0x98,                                      -- call harassBuildingsWithSiegeAI
+  FB_AIMING = { 0xC7, { 0x66, 0xC7, 0x00 } },            -- mov word [eax], 8: the aim state
+}
 
 ---------------------------------------------------------------------------------------
 -- Layouts (the same in both executables unless read from code above)
 ---------------------------------------------------------------------------------------
 
 local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98, TARGET_UID = 0xA0,
-  X = 0xC4, Y = 0xC6, DEPOSIT = 0x388,
+  X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
   TILE = 0xD4, DYING = 0x2A0, ORDER_STATE = 0x2C0, TRIBE = 0x2D8, TARGET = 0x336,
   TARGETING = 0x39C, WALL_TILE = 0x3A8, DOCK_TILE = 0x3B8, SIEGE_BYTE = 0x3FE, WALL_X = 0x3E8,
   WALL_Y = 0x3EA, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
@@ -234,7 +266,7 @@ local T = { OWNER = 0x2C, UID = 0x34, STATE = 0x40, LEADER = 0x5A }
 local MAP = { HEIGHT = 0x29FA30, FLAGS = 0x165160, WALL_OWNER = 0x2C6E50, AREA = 0x363ED0, Y_OF_TILE = 0x742B90,
   ROWS = 0x8A40F8, VALID = 0x71BA90, BUILDINGS = 0x2029B0, UNITS = 0x23D7E0 }
 local B = { STRIDE = 0x32C, STATE = 0xD0, TYPE = 0xD2, OWNER = 0xD6, UID = 0xD8, X = 0xEE, Y = 0xF0,
-  MAX_HEALTH = 0x10E,
+  MAX_HEALTH = 0x10E, SIZE = 0xF8,
   ENTRY_X = 0xFE, ENTRY_Y = 0x100, WORKERS = 0x19A, STATE_OFFSET = 0x14 }
 
 local TILES = 0x13A10
@@ -255,6 +287,7 @@ local WIDE_STRIDE = 0x177BC
 
 local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
 local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
+local UNIT_TYPES = 80
 
 -- Troop slots in the AI's attack troop list (aiTribeIDs).
 local SLOT_DIGGERS = { 0x11 }
@@ -269,13 +302,11 @@ local SLOT_ATTACK = { 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xBE, 0xBF
 -- Archers, crossbowmen, Arab archers, slingers, horse archers, fire throwers.
 local RANGED_TROOPS = { [22] = true, [23] = true, [70] = true, [72] = true, [74] = true, [76] = true }
 
--- Who could hit a siege engine: a projectile id (its reach is the game's range table) or melee.
-local MELEE = 0xFF00
-local THREAT_KIND = {
-  [22] = 1, [23] = 7, [70] = 1, [72] = 0x21, [74] = 1, [76] = 0x22,       -- ranged troops
-  [24] = MELEE, [25] = MELEE, [26] = MELEE, [27] = MELEE, [28] = MELEE, [37] = MELEE,
-  [55] = MELEE, [71] = MELEE, [73] = MELEE, [75] = MELEE,
-}
+-- The projectile of each ranged unit type: its entry in the game's range table.
+local PROJECTILE = { [22] = 1, [23] = 7, [70] = 1, [72] = 0x21, [74] = 1, [76] = 0x22,
+  [39] = 2, [40] = 3, [41] = 4, [77] = 0x25 }
+-- Melee troops that could hit a siege engine.
+local MELEE_THREATS = { 24, 25, 26, 27, 28, 37, 55, 71, 73, 75 }
 
 -- The castle a ranged engine's tent is measured from and its engines shoot first: walls plus
 -- these fortified buildings (gatehouses, drawbridge, towers). The keep's doors (71-73) are left
@@ -304,10 +335,8 @@ local function wr16(address, value) core.writeSmallInteger(address, value & 0xFF
 local function byte(address) return core.readByte(address) & 0xFF end
 
 local function scan(pattern, purpose)
-  local ok, address = pcall(core.AOBScan, pattern)
-  if not ok or address == nil then
-    error(string.format("could not find %s", purpose), 0)
-  end
+  local found, address = pcall(core.AOBScan, pattern)
+  if not found then error(purpose .. ": not found", 0) end
   return address
 end
 
@@ -331,27 +360,6 @@ end
 local function callTarget(at, purpose)
   expectBytes(at, { 0xE8 }, purpose)
   return relative(at)
-end
-
-local function matches(address, bytes)
-  for index, value in ipairs(bytes) do
-    if byte(address + index - 1) ~= value then return false end
-  end
-  return true
-end
-
--- The projectile range table: read where the game reads it, or where whoever replaced that
--- instruction with a jump reads it now.
-local function rangeTable(acquire)
-  local at = acquire + ACQUIRE_RANGE
-  if matches(at, RANGE_READ) then return rd32(at + #RANGE_READ) end
-  if byte(at) == 0xE9 then
-    local code = relative(at)
-    for offset = 0, RANGE_SEARCH do
-      if matches(code + offset, RANGE_READ) then return rd32(code + offset + #RANGE_READ) end
-    end
-  end
-  error(string.format("the range table at 0x%X is not read the way this module knows", at), 0)
 end
 
 -- FASM gets a fixed 64 KB for source, symbols and output: strip the script, pass only what it
@@ -381,16 +389,31 @@ end
 local function setting(config, group, name)
   local section = type(config) == "table" and config[group] or nil
   if type(section) == "table" and section[name] ~= nil then
-    if type(DEFAULTS[group][name]) == "boolean" then return section[name] == true end
-    return section[name]
+    local value = section[name]
+    if type(DEFAULTS[group][name]) ~= "boolean" or type(value) == "boolean" then return value end
+    log(ERROR, "Improved Siegeengines: " .. name .. " must be on or off. Using the default.")
   end
   return DEFAULTS[group][name]
 end
 
 local function number(config, group, name, low, high)
-  local value = tonumber(setting(config, group, name)) or DEFAULTS[group][name]
-  value = math.tointeger(math.floor(value)) or DEFAULTS[group][name]
-  return math.max(low, math.min(high, value))
+  local value = setting(config, group, name)
+  if type(value) ~= "number" then
+    log(ERROR, "Improved Siegeengines: " .. name .. " must be a number. Using the default.")
+  elseif value >= low and value <= high and value % 1 == 0 then
+    return value
+  else
+    log(WARNING, "Improved Siegeengines: " .. name .. " is outside the allowed values. Using the default.")
+  end
+  return DEFAULTS[group][name]
+end
+
+local function try(purpose, fn)
+  local ok, message = pcall(fn)
+  if not ok then
+    log(ERROR, purpose .. " is off. " .. tostring(message))
+  end
+  return ok
 end
 
 -- A cdecl function with no arguments that runs `callback` in lua.
@@ -866,7 +889,10 @@ end
 -- Enable
 ---------------------------------------------------------------------------------------
 
-local function readCommon()
+local bind = {}
+
+function bind.readMap()
+  if G.flags then return end
   local flags = rd32(scan(AOB_TILE_FLAGS, "the tile flags") + TILE_FLAGS_OPERAND)
   local tms = flags - MAP.FLAGS
   G.flags = flags
@@ -877,50 +903,132 @@ local function readCommon()
   G.valid = tms + MAP.VALID
   G.buildingIds = tms + MAP.BUILDINGS
   G.unitIds = tms + MAP.UNITS
-  G.teams = rd32(scan(AOB_TEAMS, "the team table") + TEAMS_OPERAND)
-  G.ticks = rd32(scan(AOB_TICKS, "the tick counter") + TICKS_OPERAND)
+end
 
-  local cone = scan(AOB_CONE, "the siege engines' target search")
+function bind.readTick()
+  G.ticks = G.ticks or rd32(scan(AOB_TICKS, "the tick counter") + TICKS_OPERAND)
+end
+
+function bind.readCone()
+  G.cone = G.cone or scan(AOB_CONE, "the siege engines' target search")
+  return G.cone
+end
+
+function bind.readBuildings()
+  if G.buildings then return end
+  local cone = bind.readCone()
   G.buildingType = operand(cone, CONE_TYPE, "the building types")
-  G.buildingOwner = operand(cone, CONE_OWNER, "the building owners")
-  G.health = operand(cone, CONE_HEALTH, "the damageable buildings")
-  if G.buildingOwner - G.buildingType ~= B.OWNER - B.TYPE then
-    error("the building layout is not the one this module knows", 0)
-  end
   G.buildings = G.buildingType - B.TYPE
   G.buildingsState = G.buildings - B.STATE_OFFSET
-  G.range = rangeTable(scan(AOB_ACQUIRE, "the shooting code"))
+end
 
-  local command = scan(AOB_COMMAND, "the AI's siege engine orders")
-  G.command = command
-  G.players = operand(command, CMD_TRIBE_IDS, "the AI's troop list") - P.TRIBE_IDS
+function bind.readBuildingOwners()
+  if G.buildingOwner then return end
+  local owner = operand(G.cone, CONE_OWNER, "the building owners")
+  if owner - G.buildingType ~= B.OWNER - B.TYPE then
+    error("the building layout is not the one this module knows", 0)
+  end
+  G.buildingOwner = owner
+end
+
+function bind.readPlayers()
+  if G.players then return end
+  local site = scan(AOB_PLAYER_AIC, "the player AI identities")
+  G.players = rd32(site + 8) - P.AI_TYPE
+end
+
+function bind.readUnits()
+  if G.units then return end
+  local mapper = scan(AOB_UNIT_TYPE, "the unit type array")
+  local unitType = rd32(mapper + 3)
+  if rd32(mapper + 14) - unitType ~= U.OWNER - U.TYPE then
+    error("the unit layout could not be verified", 0)
+  end
+  G.units = unitType - U.TYPE
+  G.unitsState = G.units - U.STATE_OFFSET
+end
+
+function bind.readCommand()
+  G.command = G.command or scan(AOB_COMMAND, "the AI's siege engine orders")
+  return G.command
+end
+
+function bind.readTroops()
+  if G.maxUnits then return end
+  local command = bind.readCommand()
+  local players = operand(command, CMD_TRIBE_IDS, "the AI's troop list") - P.TRIBE_IDS
+  if G.players and G.players ~= players then error("the player layout could not be verified", 0) end
+  local first = operand(command, CMD_UNITS, "the unit array")
+  local units = first - U.STRIDE - U.TYPE
+  if G.units and G.units ~= units then error("the unit layout could not be verified", 0) end
+  local maxUnits = (operand(command, CMD_LAST, "the unit array") - first) // U.STRIDE + 1
   G.tribeStride = operand(command, CMD_STRIDE, "the troop size")
   G.tribes = operand(command, CMD_TRIBES, "the troops")
-  local first = operand(command, CMD_UNITS, "the unit array")
-  G.units = first - U.STRIDE - U.TYPE
-  G.maxUnits = (operand(command, CMD_LAST, "the unit array") - first) // U.STRIDE + 1
-  G.unitsState = G.units - U.STATE_OFFSET
-  G.leaderOffset = operand(command, CMD_LEADER, "the troop leader") - G.tribes
-  G.followOffset = operand(command, CMD_FOLLOW, "the shield link") - G.tribes
-  G.followUidOffset = operand(command, CMD_FOLLOW_UID, "the shield link") - G.tribes
-  G.backlinkOffset = operand(command, CMD_BACKLINK, "the shield link") - G.tribes
-  G.wide = operand(command, CMD_WIDE, "the AI's tower walls")
-  if G.leaderOffset ~= T.LEADER then
+  G.players, G.units, G.maxUnits = players, units, maxUnits
+  G.unitsState = units - U.STATE_OFFSET
+end
+
+function bind.readTroopOrders(command)
+  if G.leaderOffset then return end
+  local leader = operand(command, CMD_LEADER, "the troop leader") - G.tribes
+  if leader ~= T.LEADER then
     error("the troop layout is not the one this module knows", 0)
   end
+  F.move = core.exposeCode(callTarget(command + CMD_MOVE[1], "the troop move order"), 7, 1)
+  G.leaderOffset = leader
+end
 
+function bind.readDestination()
+  F.setDestination = F.setDestination or core.exposeCode(callTarget(scan(AOB_UPDATE_CATAPULT,
+    "the catapult update") + CATAPULT_SET_DESTINATION, "setDestinationForUnit"), 5, 1)
+end
+
+function bind.readData()
+  if G.data then return end
   G.data = core.allocate(0x200, true)
-  G.fort = core.allocate(512, true)
-  for _, kind in ipairs(FORTIFICATIONS) do core.writeByte(G.fort + kind, 1) end
   wr32(G.data + 0x78, 0x7FFFFFFF)
   wr32(G.data + 0x7C, 0x7FFFFFFF)
+end
 
-  local helpers = { VALID = G.valid, ROWS = G.rows, FLAGS = G.flags, BIDS = G.buildingIds,
-    BTYPE = G.buildingType }
-  G.tileAt = assemble(templates.tileAt, helpers)
-  helpers.TILEAT = G.tileAt
-  G.wallAt = assemble(templates.wallAt, helpers)
-  G.clearAt = assemble(templates.clearAt, helpers)
+function bind.readFortifications()
+  if G.fort then return end
+  G.fort = core.allocate(512, true)
+  for _, kind in ipairs(FORTIFICATIONS) do core.writeByte(G.fort + kind, 1) end
+end
+
+function bind.readTileAt()
+  G.tileAt = G.tileAt or assemble(templates.tileAt, { VALID = G.valid, ROWS = G.rows })
+end
+
+function bind.readWalls()
+  bind.readTileAt()
+  local helpers = { TILEAT = G.tileAt, FLAGS = G.flags, BIDS = G.buildingIds, BTYPE = G.buildingType }
+  G.wallAt = G.wallAt or assemble(templates.wallAt, helpers)
+  G.clearAt = G.clearAt or assemble(templates.clearAt, helpers)
+end
+
+function bind.readTeams()
+  G.teams = G.teams or rd32(scan(AOB_TEAMS, "the team table") + TEAMS_OPERAND)
+end
+
+-- Reach in tiles by unit type: G.range for every ranged unit, G.threatReach for the troops that
+-- could hit a siege engine (0 for the others). Filled once every module is enabled, from
+-- Rebalancer's applied ranges or else the game's range table.
+function bind.readRanges()
+  if G.range then return end
+  local purpose = "the unit ranges"
+  local ranges = operand(scan(AOB_XBOW_RANGE, purpose), XBOW_RANGE, purpose) - PROJECTILE[23] * 4
+  G.range = core.allocate(UNIT_TYPES * 4, true)
+  G.threatReach = core.allocate(UNIT_TYPES * 4, true)
+  hooks.registerHookCallback("afterInit", function()
+    local rebalancer = modules.rebalancer
+    local applied = rebalancer and rebalancer.getUnitRanges and rebalancer:getUnitRanges()
+    for kind, projectile in pairs(PROJECTILE) do
+      wr32(G.range + kind * 4, applied and applied[kind] or rd32(ranges + projectile * 4))
+    end
+    for kind in pairs(RANGED_TROOPS) do wr32(G.threatReach + kind * 4, rd32(G.range + kind * 4)) end
+    for _, kind in ipairs(MELEE_THREATS) do wr32(G.threatReach + kind * 4, MELEE_REACH) end
+  end)
 end
 
 -- The values every script may use; assemble() passes each script only its own.
@@ -933,23 +1041,19 @@ local function values(extra)
     TSTRIDE = G.tribeStride, PLAYERS = G.players, MAXUNITS = G.maxUnits,
     MAXTRIBES = MAX_TRIBES, TILES = TILES, TILEAT = G.tileAt, WALLAT = G.wallAt,
     CLEARAT = G.clearAt, FORT = G.fort, CIVILIAN = CIVILIAN_PENALTY, OTHER = OTHER_PENALTY,
-    BSTATE = G.buildings + B.STATE,
+    BSTATE = G.buildings and G.buildings + B.STATE,
   }
   for name, value in pairs(extra or {}) do v[name] = value end
   return v
 end
 
 -- Diagnostics: every target a catapult or trebuchet picks in the module's search, once per
--- engine and target tile, with what stands on that tile.
-local lastPick = {}
-
+-- engine and target tile (the asm checks that), with what stands on that tile.
 local function logPick()
   local esi = rd32(G.data + 0x1F4)
   local index = (esi - G.unitsState) // U.STRIDE
   local unit = G.units + index * U.STRIDE
   local tile = rd32(G.data + 0x3C)
-  if lastPick[index] == tile then return end
-  lastPick[index] = tile
   local ex, ey = rd32(G.data + 0x20), rd32(G.data + 0x24)
   local tx, ty = rd32(G.data + 0x40), rd32(G.data + 0x44)
   local flags = rd32(G.flags + tile * 4)
@@ -973,6 +1077,19 @@ local function logPick()
 end
 
 local function enableCatapults()
+  bind.readMap()
+  bind.readBuildings()
+  bind.readBuildingOwners()
+  G.health = operand(G.cone, CONE_HEALTH, "the damageable buildings")
+  bind.readPlayers()
+  bind.readUnits()
+  bind.readCommand()
+  if O.log then bind.readTroops() end
+  bind.readTick()
+  bind.readTeams()
+  bind.readRanges()
+  bind.readData()
+  bind.readFortifications()
   local harass = scan(AOB_HARASS, "the siege engines' target choice")
   expectBytes(harass + HARASS_HOOK[1], HARASS_HOOK[2], "the siege engines' target choice")
   local search = assemble(templates.catapultSearch, values())
@@ -982,6 +1099,7 @@ local function enableCatapults()
     U_UID = G.units + U.UID, LORDTYPE = UT.LORD }))
   local hook = assemble(templates.catapultHook, values({
     SEARCH = search, LIVE = G.live, PICKLOG = luaFunction("the catapult target log", logPick),
+    PICKS = O.log and G.maxUnits or 0, PICKED = O.log and core.allocate(G.maxUnits * 4, true) or G.data,
     ALG_TILE = operand(harass, HARASS_RESULT, "the search result"),
     ALG_X = operand(harass, HARASS_TARGET_X, "the search result"),
     ALG_Y = operand(harass, HARASS_TARGET_Y, "the search result"),
@@ -997,6 +1115,7 @@ local function enableCatapults()
 end
 
 local function enableStandingTargets()
+  bind.readBuildings()
   local harass = scan(AOB_HARASS, "the siege engines' target choice")
   expectBytes(harass + HARASS_TARGET_CHECK[1], HARASS_TARGET_CHECK[2], "the siege engines' building target")
   if operand(harass, HARASS_UID, "the building uid") - B.UID + B.STATE ~= G.buildings + B.STATE then
@@ -1010,13 +1129,16 @@ local function enableStandingTargets()
 end
 
 -- setRandomShootLocation(unit, x, y, z): the random miss of a shot, ready at +0x286 just before
--- the height is clamped (cmp edi, 8 / jge +7).
-local AOB_SCATTER = "51 8B 44 24 08 8B 54 24 0C 69 C0 90 04 00 00 53 55 56 8D 34 08"
+-- the height is clamped (cmp edi, 8 / jge +7). Found past its first five bytes, which Custom
+-- Projectiles rewrites.
+local AOB_SCATTER = "8B 54 24 0C 69 C0 90 04 00 00 53 55 56 8D 34 08"
+local SCATTER_START = -5
 local SCATTER_HOOK = { 0x286, { 0x83, 0xFF, 0x08, 0x7D, 0x07 } }
 local SCATTER_TYPE = { 0x63, { 0x0F, 0xB7, 0x86, 0xA2, 0x06, 0x00, 0x00 } }
 
 local function enableScatter()
-  local scatter = scan(AOB_SCATTER, "the siege engines' aim")
+  bind.readPlayers()
+  local scatter = scan(AOB_SCATTER, "the siege engines' aim") + SCATTER_START
   expectBytes(scatter + SCATTER_HOOK[1], SCATTER_HOOK[2], "the siege engines' aim")
   expectBytes(scatter + SCATTER_TYPE[1], SCATTER_TYPE[2], "the siege engines' aim")
   local site = scatter + SCATTER_HOOK[1]
@@ -1030,6 +1152,16 @@ local function enableScatter()
 end
 
 local function enableTents()
+  bind.readMap()
+  bind.readTick()
+  bind.readBuildings()
+  bind.readBuildingOwners()
+  bind.readTroops()
+  bind.readTeams()
+  bind.readRanges()
+  bind.readData()
+  bind.readFortifications()
+  bind.readTileAt()
   local tents = scan(AOB_TENTS, "the AI's siege tent placement")
   local angle = callTarget(tents + TENTS_ANGLE_CALL, "the siege tent placement")
   local suitable = callTarget(tents + TENTS_SUIT_CALL, "the siege tent placement")
@@ -1041,27 +1173,24 @@ local function enableTents()
   local tribeId = operand(find, SPOT_TRIBE, "the tent spots")
   if three - tribeId ~= 8 then error("the tent spots are not laid out as this module knows", 0) end
   expectBytes(find + SPOT_FOUND[1], SPOT_FOUND[2], "the tent spot search")
-  local found = (find + SPOT_FOUND[1] + 6 + rd32(find + SPOT_FOUND[1] + 2)) & 0xFFFFFFFF
   local location = scan(AOB_LOCATION, "the siege tent location search")
   expectBytes(location + LOCATION_HOOK[1], LOCATION_HOOK[2], "the siege tent location search")
   local engineers = scan(AOB_ENGINEERS, "the siege engine types")
 
-  -- tables lua fills once: threat kinds by unit type, fortified building types
-  local tk = core.allocate(4 * 80, true)
-  for kind, value in pairs(THREAT_KIND) do wr32(tk + 4 * kind, value) end
   local dist = core.allocate(400 * 400 * 2, true)
   local threats = core.allocate(12 * MAX_THREATS, true)
 
-  local v = values({ TK = tk, DIST = dist, THREATS = threats,
-    MELEE = MELEE_REACH, MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
+  local v = values({ TK = G.threatReach, DIST = dist, THREATS = threats,
+    SEEDS = core.allocate(4 * 400 * 400, true), MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
     ENG_UT = operand(engineers, ENGINEERS_UNIT_TYPES, "the siege engine types"),
     ENG_BT = operand(engineers, ENGINEERS_TENT_TYPES, "the siege tent types"),
-    THREE = three, TID = tribeId, FOUND = found, CONTINUE = find + SPOT_HOOK[1] + SPOT_HOOK_SIZE,
+    THREE = three, TID = tribeId, FOUND = find + SPOT_FOUND[1], CONTINUE = find + SPOT_FOUND[1] + 6,
     ATTACKED_PID = operand(location, LOCATION_ATTACKED, "the AI's distance layer"),
     LAYER = operand(location, LOCATION_LAYER, "the AI's distance layer"),
     RESUME = location + LOCATION_HOOK[1] + LOCATION_HOOK_SIZE })
   v.THREATLIST = assemble(templates.threats, v)
   v.DISTMAP = assemble(templates.distanceMap, v)
+  v.CASTLESEEDS = assemble(templates.castleSeeds, v)
   v.PREPARE = assemble(templates.prepareTent, v)
   v.FOOTPRINT = assemble(templates.footprint, v)
   v.SAFE = assemble(templates.safe, v)
@@ -1080,6 +1209,18 @@ local function enableTents()
     jumpCode(location + LOCATION_HOOK[1], inLocation, LOCATION_HOOK_SIZE), LOCATION_HOOK_SIZE)
   patch(angle, jumpCode(angle, angleWrapper, 5), 5)
   patch(suitable, jumpCode(suitable, suitableWrapper, 5), 5)
+
+  -- A loaded map or save is a new timeline: the threat list and the castle are read again at
+  -- its first tent search, as in a fresh process.
+  local function forget()
+    wr32(G.data + 0x78, 0x7FFFFFFF)
+    wr32(G.data + 0x7C, 0x7FFFFFFF)
+  end
+  modules["map-extensions"]:registerSection("improved-siegeengines-tents", {
+    initialize = forget,
+    deserialize = forget,
+    serialize = function() end,
+  })
 end
 
 local function freeTileSearch()
@@ -1087,6 +1228,11 @@ local function freeTileSearch()
 end
 
 local function enableDocking()
+  bind.readMap()
+  bind.readBuildings()
+  bind.readUnits()
+  bind.readData()
+  bind.readWalls()
   local search = freeTileSearch()
   local ok = pcall(expectBytes, search, FREE_TILE_PROLOGUE, "where a siege tower docks")
   if not ok then
@@ -1107,13 +1253,49 @@ local function enableDocking()
   G.freeTile = free
 end
 
--- Walking AI catapults and trebuchets: the module's stub goes into the unit update table for
--- both types and chains on to whatever the table held.
-local WALK_TYPES = { UT.CATAPULT, UT.TREBUCHET }
+-- Walking AI catapults, trebuchets and fire ballistas: the module's stub goes into the unit update
+-- table for these types and chains on to whatever the table held.
 local WALK_EVERY = 15                        -- every 16 ticks, staggered by unit
-local UNIT_TYPES = 80
 
+-- The idle AI fire ballista's own target rules and next steps, as the walking check takes them. The
+-- gate and the radius stay addresses in the game's code, read when used.
+local function fireBallistaRules()
+  local purpose = "the fire ballista's target choice"
+  local at = scan(FB.AOB_FIRE_BALLISTA, purpose)
+  local function field(site)
+    local address = operand(at, site, purpose)
+    if address < G.units or address >= G.units + U.STRIDE then
+      error("the unit layout could not be verified", 0)
+    end
+    return address
+  end
+  local targeting = field(FB.FB_TARGETING)
+  if targeting ~= G.units + U.TARGETING or field(FB.FB_ENEMY) ~= G.units + U.CLOSEST_ENEMY
+    or field(FB.FB_BUILDING_TARGET) ~= targeting or field(FB.FB_TARGET) ~= G.units + U.TARGET
+    or operand(at, FB.FB_BUILDING_UID, purpose) ~= G.buildings + B.UID
+    or operand(at, FB.FB_UNITS_STATE, purpose) ~= G.unitsState
+    or operand(at, FB.FB_BUILDINGS_STATE, purpose) ~= G.buildingsState then
+    error("the unit layout could not be verified", 0)
+  end
+  expectBytes(at + FB.FB_RADIUS[1], FB.FB_RADIUS[2], purpose)
+  expectBytes(at + FB.FB_AIMING[1], FB.FB_AIMING[2], purpose)
+  return { BALLISTA = UT.FIRE_BALLISTA, U_TARGETING = targeting,
+    U_ENEMY = G.units + U.CLOSEST_ENEMY, U_TARGET = G.units + U.TARGET,
+    U_BUID = field(FB.FB_TARGET_UID), U_SHOT = field(FB.FB_SHOT),
+    MANNED = field(FB.FB_CREW), MANNEDBY = byte(at + FB.FB_CREW[1] + 7),
+    SEARCHING = u16(at + FB.FB_SEARCH), GATEAT = at + FB.FB_GATE,
+    RADIUSAT = at + FB.FB_RADIUS[1] + 1, BUILDINGTARGET = u16(at + FB.FB_BUILDING_TARGET[1] + 7),
+    AIMING = u16(at + FB.FB_AIMING[1] + 3), BS = G.buildingsState,
+    BPOSX = G.buildings + B.X, BPOSY = G.buildings + B.Y, BSIZE = G.buildings + B.SIZE,
+    BUIDS = G.buildings + B.UID,
+    ACQUIRE = callTarget(at + FB.FB_ACQUIRE, "acquireShootTarget"),
+    FINDBUILDING = callTarget(at + FB.FB_FIND_BUILDING, "aiFindBuildingToAttack"),
+    HARASS = callTarget(at + FB.FB_HARASS, "harassBuildingsWithSiegeAI") }
+end
+
+-- Returns whether fire ballistas are checked as well.
 local function enableWalking()
+  bind.readTick()
   local call = scan(AOB_UPDATE_CALL, "where every unit's update function is called")
   local tableAt = operand(call, UPDATE_TABLE, "the unit update table")
   expectBytes(call + UPDATE_CURRENT_AT, UPDATE_CURRENT_BYTE, "the current unit")
@@ -1121,18 +1303,28 @@ local function enableWalking()
   local stop = scan(AOB_STOP_WALKING, "the game's stop walking")
   local originals = core.allocate(UNIT_TYPES * 4, true)
   for kind = 0, UNIT_TYPES - 1 do wr32(originals + kind * 4, rd32(tableAt + kind * 4)) end
-  local check = assemble(templates.walkCheck, values({
+  local walk = {
     CURRENT = current, EVERY = WALK_EVERY, ORIGINALS = originals, STOP = stop, SEARCH = G.search, LIVE = G.live,
     U_OWNER = G.units + U.OWNER, U_ORDER = G.units + U.ORDER_STATE, U_TYPE = G.units + U.TYPE,
     U_X = G.units + U.X, U_Y = G.units + U.Y, U_TARGETP = G.units + U.SIEGE_TARGET,
     U_COOLDOWN = G.units + U.COOLDOWN, AITYPE = G.players + P.AI_TYPE, PSTRIDE = P.STRIDE,
-    FIRST = UT.CATAPULT, LAST = UT.TREBUCHET }))
-  for _, kind in ipairs(WALK_TYPES) do
+    FIRST = UT.CATAPULT, LAST = UT.TREBUCHET }
+  local ballistas = try("fire ballistas shooting on the way", function()
+    for name, value in pairs(fireBallistaRules()) do walk[name] = value end
+  end)
+  local check = assemble(templates.walkCheck, values(walk))
+  for _, kind in ipairs({ UT.CATAPULT, UT.TREBUCHET, ballistas and UT.FIRE_BALLISTA or nil }) do
     patch(tableAt + kind * 4, core.itob(check), 4)
   end
+  return ballistas
 end
 
 local function enableOil()
+  bind.readMap()
+  bind.readTick()
+  bind.readBuildings()
+  bind.readUnits()
+  bind.readTileAt()
   local engineer = scan(AOB_UPDATE_ENGINEER, "the engineer update")
   local pour = engineer + OILAT.ENGINEER_POUR[1]
   local deposit = operand(engineer, OILAT.ENGINEER_POUR, "the engineers' oil pots")
@@ -1146,12 +1338,19 @@ local function enableOil()
   local fire = callTarget(pot + OILAT.OIL_POT_FIRE, "the oil pot's fire")
   expectBytes(fire + OILAT.FIRE_AT[1], OILAT.FIRE_AT[2], "the fire function")
   local move = scan(OILAT.AOB_MOVE_COMMAND, "the move order")
-  local flammable = callTarget(scan(AOB_CONE, "the siege engines' target search") + OILAT.CONE_FLAMMABLE,
+  local flammable = callTarget(G.cone + OILAT.CONE_FLAMMABLE,
     "the flammability test")
   local damage = scan(OILAT.AOB_BUILDING_DAMAGE, "the building damage")
 
-  local entities = scan(OILAT.AOB_ENTITIES, "the entity update")
-  expectBytes(entities, OILAT.ENTITIES_PROLOGUE[2], "the entity update")
+  -- Custom Projectiles owns the entity update entry and chains this module's code there.
+  local projectiles = modules["custom-projectiles"]
+  local owner = projectiles and projectiles.hookEntityUpdate
+  local entities, game
+  if not owner then
+    entities = scan(OILAT.AOB_ENTITIES, "the entity update") - OILAT.ENTITIES_PROLOGUE_SIZE
+    expectBytes(entities, OILAT.ENTITIES_PROLOGUE[2], "the entity update entry (already changed or unsupported)")
+    game = assemble(templates.oilGame, { RESUME = entities + OILAT.ENTITIES_PROLOGUE_SIZE })
+  end
   G.oil = core.allocate(0x100, true)
   wr32(G.oil + 0x00, O.oilAim and 1 or 0)
   wr32(G.oil + 0x04, O.oilSpread and 1 or 0)
@@ -1193,44 +1392,31 @@ local function enableOil()
   v.RESUME = auto + OILAT.AUTO_OIL_TAKE[1] + OILAT.AUTO_OIL_TAKE_SIZE
   local take = assemble(templates.oilAuto, v)
 
-  v.RESUME = entities + OILAT.ENTITIES_PROLOGUE_SIZE
-  local tick = assemble(templates.oilTick, v)
-
-  patch(entities, jumpCode(entities, tick, OILAT.ENTITIES_PROLOGUE_SIZE), OILAT.ENTITIES_PROLOGUE_SIZE)
+  local function tick(original)
+    v.GAME = original
+    return assemble(templates.oilTick, v)
+  end
+  if owner then
+    projectiles:hookEntityUpdate(tick)
+  else
+    patch(entities, jumpCode(entities, tick(game), OILAT.ENTITIES_PROLOGUE_SIZE), OILAT.ENTITIES_PROLOGUE_SIZE)
+  end
   patch(pour, jumpCode(pour, throw, OILAT.ENGINEER_POUR_SIZE), OILAT.ENGINEER_POUR_SIZE)
   patch(auto + OILAT.AUTO_OIL_TAKE[1], jumpCode(auto + OILAT.AUTO_OIL_TAKE[1], take, OILAT.AUTO_OIL_TAKE_SIZE),
     OILAT.AUTO_OIL_TAKE_SIZE)
   patch(pot + OILAT.OIL_POT_FIRE, { 0xE8, core.itob(core.getRelativeAddress(pot + OILAT.OIL_POT_FIRE, spread, -5)) }, 5)
 end
 
-local function try(purpose, fn)
-  local ok, message = pcall(fn)
-  if not ok then
-    log(WARNING, string.format("%s: %s is off: %s", MODULE_NAME, purpose, tostring(message)))
-  end
-  return ok
-end
-
 local function enableCommands()
+  bind.readTroops()
+  bind.readBuildings()
+  bind.readMap()
+  bind.readData()
   local command = G.command
-  F.move = core.exposeCode(callTarget(command + CMD_MOVE[1], "the troop move order"), 7, 1)
-  F.assign = core.exposeCode(callTarget(command + CMD_ASSIGN[1], "the troop target order"), 3, 1)
-  F.setDestination = core.exposeCode(callTarget(scan(AOB_UPDATE_CATAPULT, "the catapult update")
-    + CATAPULT_SET_DESTINATION, "setDestinationForUnit"), 5, 1)
   expectBytes(command + CMD_EPILOGUE[1], CMD_EPILOGUE[2], "the end of the AI's siege orders")
-  expectBytes(command + CMD_TOWER[1], CMD_TOWER[2], "the AI's siege tower orders")
-  expectBytes(command + CMD_SHIELD[1], CMD_SHIELD[2], "the AI's shield orders")
-  G.list = core.allocate(4 * 1024, true)
-  G.tlist = core.allocate(4 * 256, true)
-  local collect = assemble(templates.collect, values({ LIST = G.list }))
-  local collectTents = assemble(templates.collectTents, values({ TLIST = G.tlist,
-    BUILDINGS = G.buildings }))
-  local lua = luaFunction("the shield, siege tower and engineer orders", onSiegeCommand)
-  local tail = assemble(templates.commandEnd, { D = G.data, LUA = lua, COLLECT = collect,
-    COLLECT_TENTS = collectTents })
-
   if O.engineers then
     O.engineers = try("engineers into their siege tents", function()
+      bind.readDestination()
       local order = scan(AOB_INSTRUCTION, "the troop order code")
       F.entrance = core.exposeCode(callTarget(order + INSTRUCTION_ENTRANCE, "the entrance test"), 5, 1)
       F.deselect = core.exposeCode(callTarget(order + INSTRUCTION_DESELECT, "deselectUnit"), 2, 1)
@@ -1245,15 +1431,41 @@ local function enableCommands()
 
   if O.towerOrders then
     O.towerOrders = try("siege tower orders", function()
+      expectBytes(command + CMD_TOWER[1], CMD_TOWER[2], "the AI's siege tower orders")
+      bind.readTroopOrders(command)
+      bind.readDestination()
+      F.assign = core.exposeCode(callTarget(command + CMD_ASSIGN[1], "the troop target order"), 3, 1)
+      G.wide = operand(command, CMD_WIDE, "the AI's tower walls")
+      bind.readWalls()
+      bind.readTeams()
       -- the tower's free-spot search: the module's own when docking is on
       local free = G.freeTile or freeTileSearch()
       local find = assemble(templates.towerFind, values({ FREETILE = free, MAXTESTS = TOWER_TESTS }))
       F.towerFind = core.exposeCode(find, 3, 0)
     end)
-    if O.towerOrders then
-      -- the game's own tower branch goes straight on to the next unit
-      patch(command + CMD_TOWER[1], jumpCode(command + CMD_TOWER[1], command + CMD_NEXT, 7), 7)
-    end
+  end
+  if O.shields then
+    O.shields = try("siege shield orders", function()
+      expectBytes(command + CMD_SHIELD[1], CMD_SHIELD[2], "the AI's shield orders")
+      bind.readTroopOrders(command)
+      G.followOffset = operand(command, CMD_FOLLOW, "the shield link") - G.tribes
+      G.followUidOffset = operand(command, CMD_FOLLOW_UID, "the shield link") - G.tribes
+      G.backlinkOffset = operand(command, CMD_BACKLINK, "the shield link") - G.tribes
+      bind.readTeams()
+    end)
+  end
+  if not (O.engineers or O.towerOrders or O.shields) then return end
+  G.list = core.allocate(4 * 1024, true)
+  G.tlist = core.allocate(4 * 256, true)
+  local collect = assemble(templates.collect, values({ LIST = G.list, SHIELDS = O.shields and 1 or 0,
+    TOWERS = O.towerOrders and 1 or 0, ENGINEERS = O.engineers and 1 or 0 }))
+  local collectTents = assemble(templates.collectTents, values({ TLIST = G.tlist,
+    BUILDINGS = G.buildings }))
+  local lua = luaFunction("the shield, siege tower and engineer orders", onSiegeCommand)
+  local tail = assemble(templates.commandEnd, { D = G.data, LUA = lua, COLLECT = collect,
+    COLLECT_TENTS = collectTents, TLIST = G.tlist })
+  if O.towerOrders then
+    patch(command + CMD_TOWER[1], jumpCode(command + CMD_TOWER[1], command + CMD_NEXT, 7), 7)
   end
   if O.shields then
     patch(command + CMD_SHIELD[1], jumpCode(command + CMD_SHIELD[1], command + CMD_NEXT, 6), 6)
@@ -1262,9 +1474,39 @@ local function enableCommands()
     CMD_EPILOGUE_SIZE)
 end
 
+local crewPolicy
+
+local function riderInterface(name, fallback)
+  return function(_, ...)
+    local riders = package.loaded["riders"]
+    if riders and riders[name] then return riders[name](...) end
+    return fallback
+  end
+end
+
 return {
+  registerTowerCrewPolicy = function(_, policy)
+    assert(type(policy) == "function" and crewPolicy == nil, "Expected one tower crew policy")
+    crewPolicy = policy
+    local riders = package.loaded["riders"]
+    if riders and riders.enableCrewPolicy then riders.enableCrewPolicy() end
+  end,
+  isClimbingReady = riderInterface("isClimbingReady", false),
+  getFreeSeats = riderInterface("getFreeSeats", 0),
+  boardUnit = riderInterface("boardUnit", false),
 
   enable = function(self, config)
+    if config ~= nil and type(config) ~= "table" then
+      log(ERROR, "Improved Siegeengines settings must be a table.")
+    end
+    config = type(config) == "table" and config or {}
+    for group in pairs(DEFAULTS) do
+      if config[group] ~= nil and type(config[group]) ~= "table" then
+        log(ERROR, "Improved Siegeengines: " .. group .. " settings must be a table.")
+      end
+    end
+    local lift = number(config, "towers", "passenger_lift", -40, 80)
+    local slow = setting(config, "towers", "passenger_slow")
     O.catapults = setting(config, "catapults", "enabled")
     O.onTheWay = O.catapults and setting(config, "catapults", "on_the_way")
     O.otherEnemies = O.catapults and setting(config, "catapults", "other_enemies")
@@ -1284,43 +1526,52 @@ return {
     O.oilSpread = setting(config, "oil", "spread")
     O.oilAmount = number(config, "oil", "amount", 5, 200)
     O.oilDamage = setting(config, "oil", "damage")
-    if not (O.catapults or O.freeSpots or O.tentRange or O.dock or O.towerOrders or O.shields
-        or O.engineers or O.standing or O.scatter < 100 or O.oilAim or O.oilSpread
-        or O.passengers or O.aiPassengers) then
+    local siege = O.catapults or O.freeSpots or O.tentRange or O.dock or O.towerOrders or O.shields
+      or O.engineers or O.standing or O.scatter < 100 or O.oilAim or O.oilSpread
+    if not (siege or O.passengers or O.aiPassengers) then
       return
     end
-    if not try("the whole module", readCommon) then return end
 
     local state = {}
     state.catapults = O.catapults and try("catapults and trebuchets choosing targets", enableCatapults)
     state.walking = O.onTheWay and state.catapults and try("catapults and trebuchets shooting on the way",
-      enableWalking)
+      function() state.ballistas = enableWalking() end)
     state.scatter = O.scatter < 100 and try("catapult and trebuchet scatter", enableScatter)
     state.standing = O.standing and try("siege engines dropping destroyed targets", enableStandingTargets)
     state.tents = (O.freeSpots or O.tentRange) and try("siege tent placement", enableTents)
     state.dock = O.dock and try("siege tower docking", enableDocking)
-    state.oil = (O.oilAim or O.oilSpread) and try("the oil engineers", enableOil)
+    state.oil = (O.oilAim or O.oilSpread) and try("Oil engineer customization", enableOil)
     state.commands = (O.towerOrders or O.shields or O.engineers)
       and try("shield, siege tower and engineer orders", enableCommands)
+    if G.data then
+      wr32(G.data + 0x00, state.catapults and 1 or 0)
+      wr32(G.data + 0x04, (state.tents and O.freeSpots) and 1 or 0)
+      wr32(G.data + 0x08, (state.tents and O.tentRange) and 1 or 0)
+      wr32(G.data + 0x0C, O.variation)
+      wr32(G.data + 0x10, state.dock and 1 or 0)
+      wr32(G.data + 0x1F0, (O.log and state.catapults) and 1 or 0)
+      wr32(G.data + 0x1F8, O.otherEnemies and 1 or 0)
+    end
     state.riders = (O.passengers or O.aiPassengers) and try("siege tower passengers", function()
+      bind.readMap()
+      bind.readTick()
+      bind.readBuildings()
+      bind.readTroops()
+      bind.readTileAt()
       require("riders").enable({ G = G, rd32 = rd32, wr32 = wr32, scan = scan, expectBytes = expectBytes,
         operand = operand, callTarget = callTarget, assemble = assemble, patch = patch,
-        jumpCode = jumpCode, player = O.passengers, ai = O.aiPassengers, maxTribes = MAX_TRIBES,
-        lift = number(config, "towers", "passenger_lift", -40, 80),
-        slow = setting(config, "towers", "passenger_slow"),
+        jumpCode = jumpCode, luaFunction = luaFunction,
+        crewPolicy = function(tower)
+          return crewPolicy and crewPolicy(tower)
+        end, hasCrewPolicy = crewPolicy ~= nil,
+        player = O.passengers, ai = O.aiPassengers, maxTribes = MAX_TRIBES,
+        lift = lift, slow = slow,
         playerStride = P.STRIDE, aiType = G.players + P.AI_TYPE,
         aob = { updateCall = AOB_UPDATE_CALL, updateTable = UPDATE_TABLE, currentAt = UPDATE_CURRENT_AT,
           instruction = AOB_INSTRUCTION, moveCommand = OILAT.AOB_MOVE_COMMAND,
           localPlayer = OILAT.MOVE_LOCAL_PLAYER } })
     end)
 
-    wr32(G.data + 0x00, state.catapults and 1 or 0)
-    wr32(G.data + 0x04, (state.tents and O.freeSpots) and 1 or 0)
-    wr32(G.data + 0x08, (state.tents and O.tentRange) and 1 or 0)
-    wr32(G.data + 0x0C, O.variation)
-    wr32(G.data + 0x10, state.dock and 1 or 0)
-    wr32(G.data + 0x1F0, (O.log and state.catapults) and 1 or 0)
-    wr32(G.data + 0x1F8, O.otherEnemies and 1 or 0)
     if not state.commands then O.shields, O.towerOrders, O.engineers = false, false, false end
     state.towers = state.commands and O.towerOrders
     state.engineers = state.commands and O.engineers
@@ -1330,18 +1581,20 @@ return {
       word(O.passengers, state.riders), word(O.aiPassengers, state.riders)))
     log(INFO, string.format("%s: oil aim %s, oil spread %s (%d tiles, building damage %s)", MODULE_NAME,
       word(O.oilAim, state.oil), word(O.oilSpread, state.oil), O.oilAmount, O.oilDamage and "on" or "off"))
-    log(INFO, string.format("%s: catapults %s, shooting on the way %s, other enemies %s, scatter %s, "
-      .. "destroyed targets dropped %s, "
+    log(INFO, string.format("%s: catapults %s, shooting on the way %s (fire ballistas %s), other enemies %s, "
+      .. "scatter %s, destroyed targets dropped %s, "
       .. "tent spots %s, tents by range %s "
       .. "(up to %d tiles short), engineers into tents %s, tower docking %s, tower orders %s, shields %s",
       MODULE_NAME, word(O.catapults, state.catapults), word(O.onTheWay, state.walking),
+      word(O.onTheWay, state.ballistas),
       O.otherEnemies and "on" or "off",
       O.scatter >= 100 and "the game's own" or (state.scatter and (O.scatter .. "%") or "unavailable"),
       word(O.standing, state.standing),
       word(O.freeSpots, state.tents),
       word(O.tentRange, state.tents), O.variation,
       word(setting(config, "tents", "engineers"), state.engineers), word(O.dock, state.dock),
-      word(setting(config, "towers", "orders"), state.towers), word(O.shields, state.commands)))
+      word(setting(config, "towers", "orders"), state.towers), word(setting(config, "shields", "enabled"),
+        O.shields and state.commands)))
   end,
 
   disable = function(self, config)
@@ -1360,4 +1613,4 @@ return {
     patched = {}
   end,
 
-}
+}, { public = { "isClimbingReady", "getFreeSeats", "boardUnit", "registerTowerCrewPolicy" } }
