@@ -132,7 +132,7 @@ def check(name, e):
          and operand(fb, 'FB_BUILDINGS_STATE') == btype - 0xD2 - 0x14, name + ' fire ballista layout')
     expect(fb + SITE['FB_RADIUS'][0], SITE['FB_RADIUS'][1], 'FB_RADIUS')
     expect(fb + SITE['FB_AIMING'][0], SITE['FB_AIMING'][1], 'FB_AIMING')
-    fields = {k: operand(fb, k) - units for k in ('FB_IDLE_A', 'FB_IDLE_B', 'FB_CREW', 'FB_BUILDING_TARGET',
+    fields = {k: operand(fb, k) - units for k in ('FB_CREW', 'FB_BUILDING_TARGET',
                                                     'FB_TARGET', 'FB_TARGET_UID', 'FB_SHOT')}
     need(fields['FB_BUILDING_TARGET'] == 0x39C and fields['FB_TARGET'] == 0x336
          and all(0 <= v < 0x490 for v in fields.values())

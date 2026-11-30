@@ -223,16 +223,14 @@ local UPDATE_CURRENT_BYTE = { 0xA1 }
 local AOB_STOP_WALKING = "8B 44 24 04 69 C0 90 04 00 00 03 C1 33 C9 66 89 88 ? ? 00 00 66 89 88 ? ? 00 00 "
   .. "66 89 88 ? ? 00 00 66 89 88 ? ? 00 00 C2 04 00"
 local TILE_FLAGS_OPERAND = 0x03
--- UpdateFireBallista, an idle AI fire ballista: its resets, the test for its crew, then
--- targetingType 3 and with the closest enemy within the gate acquireShootTarget(unit) for an enemy
--- unit in range, else aiFindBuildingToAttack(owner, x, y, radius) for a burnable enemy building,
--- which becomes its building target for harassBuildingsWithSiegeAI(unit); on success the aim state.
+-- UpdateFireBallista, an idle AI fire ballista: the test for its crew, then targetingType 3 and with
+-- the closest enemy within the gate acquireShootTarget(unit) for an enemy unit in range, else
+-- aiFindBuildingToAttack(owner, x, y, radius) for a burnable enemy building, which becomes its
+-- building target for harassBuildingsWithSiegeAI(unit); on success the aim state.
 -- Rebalancer rewrites the gate and the radius. acquireShootTarget is found through this call, as
 -- other modules rewrite its first bytes.
 local FB = {
   AOB_FIRE_BALLISTA = "66 C7 86 ? ? ? ? 03 00 66 81 BE ? ? ? ? ? ? 7F 14 A1 ? ? ? ? 50 B9 ? ? ? ? E8",
-  FB_IDLE_A = { -0xA3, { 0x83, 0xCF, 0xFF, 0x66, 0x89, 0xBE } },  -- or edi, -1 / mov [esi + a], di
-  FB_IDLE_B = { -0x99, { 0x66, 0x89, 0xAE } },                    -- mov [esi + b], bp (0)
   FB_CREW = { -0x51, { 0x66, 0x83, 0xBE } },                      -- cmp word [esi + crew], 2
   FB_TARGETING = { 0x00, { 0x66, 0xC7, 0x86 } },    -- mov word [esi + targetingType], 3
   FB_SEARCH = 0x07,
@@ -1183,7 +1181,7 @@ local function enableTents()
   local threats = core.allocate(12 * MAX_THREATS, true)
 
   local v = values({ TK = G.threatReach, DIST = dist, THREATS = threats,
-    MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
+    SEEDS = core.allocate(4 * 400 * 400, true), MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
     ENG_UT = operand(engineers, ENGINEERS_UNIT_TYPES, "the siege engine types"),
     ENG_BT = operand(engineers, ENGINEERS_TENT_TYPES, "the siege tent types"),
     THREE = three, TID = tribeId, FOUND = find + SPOT_FOUND[1], CONTINUE = find + SPOT_FOUND[1] + 6,
@@ -1192,7 +1190,7 @@ local function enableTents()
     RESUME = location + LOCATION_HOOK[1] + LOCATION_HOOK_SIZE })
   v.THREATLIST = assemble(templates.threats, v)
   v.DISTMAP = assemble(templates.distanceMap, v)
-  v.CASTLEKEY = assemble(templates.castleKey, v)
+  v.CASTLESEEDS = assemble(templates.castleSeeds, v)
   v.PREPARE = assemble(templates.prepareTent, v)
   v.FOOTPRINT = assemble(templates.footprint, v)
   v.SAFE = assemble(templates.safe, v)
@@ -1272,7 +1270,6 @@ local function fireBallistaRules()
   return { BALLISTA = UT.FIRE_BALLISTA, U_TARGETING = targeting,
     U_ENEMY = G.units + U.CLOSEST_ENEMY, U_TARGET = G.units + U.TARGET,
     U_BUID = field(FB.FB_TARGET_UID), U_SHOT = field(FB.FB_SHOT),
-    IDLEA = field(FB.FB_IDLE_A), IDLEB = field(FB.FB_IDLE_B),
     MANNED = field(FB.FB_CREW), MANNEDBY = byte(at + FB.FB_CREW[1] + 7),
     SEARCHING = u16(at + FB.FB_SEARCH), GATEAT = at + FB.FB_GATE,
     RADIUSAT = at + FB.FB_RADIUS[1] + 1, BUILDINGTARGET = u16(at + FB.FB_BUILDING_TARGET[1] + 7),

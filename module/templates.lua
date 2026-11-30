@@ -14,7 +14,8 @@
       0x58 the engine (UnitsState relative) whose walking search left its target here, at tick 0x5C
     tents
       0x60 band on  0x64 band low  0x68 band high  0x6C tribe owner  0x74 distance map player
-      0x78/0x70 distance map castle key/tiles  0x7C threat list tick  0x80 threat list owner  0x84 threats
+      0x78 tick its castle was last compared  0x70 castle cells in SEEDS  0x7C threat list tick
+      0x80 threat list owner  0x84 threats
       0x88 saved ecx  0x8C/0x90 narrow band  0x94/0x98 wide band  0x9C castle found
     docking
       0xA0 unit  0xA4 best dock  0xA8 best distance  0xAC/0xB0 wall x/y  0xB4/0xB8 unit x/y
@@ -301,9 +302,12 @@ templates.livePlayer = [[
 -- with its closest enemy within the gate, acquireShootTarget for an enemy unit in range
 -- (targetingType SEARCHING, put back when it finds none), which aims the ballista; else
 -- aiFindBuildingToAttack for a burnable enemy building within the radius, taken only when it
--- stands and its centre is within the firing range, the aim state's own test. Then the idle code's
--- resets (IDLEA -1, IDLEB 0) and its next step: the aim state (AIMING) for a unit; for a building
--- the building target (BUILDINGTARGET) and harassBuildingsWithSiegeAI, then the aim state.
+-- stands and its centre is within the firing range, the aim state's own test. With one, the
+-- update the table held runs at once with the ballista idle and one tick of wait left, so the idle
+-- code does its own resets, ends the wait and returns, as it does on the tick it aims. Then the
+-- idle code's next step: the aim state (AIMING) for a unit; for a building the building target
+-- (BUILDINGTARGET) and harassBuildingsWithSiegeAI, then the aim state. The aiming begins with the
+-- next update, as after the idle code.
 templates.walkCheck = [[
   mov dword [D + 0x58], 0
   cmp dword [D + 0x00], 0
@@ -432,7 +436,7 @@ if defined ACQUIRE
   imul ecx, ecx
   cmp eax, ecx
   jg .none
-  call .ballistaHalt
+  call .idleOnce
   mov word [U_TARGETING + eax], BUILDINGTARGET
   mov [U_TARGET + eax], di
   mov ecx, [BUIDS + ebx]
@@ -442,20 +446,26 @@ if defined ACQUIRE
   mov ecx, US
   call HARASS
   test eax, eax
-  jz .none
+  jz .done
   mov eax, [CURRENT]
   imul eax, eax, 0x490
   mov word [U_ORDER + eax], AIMING
-  jmp .none
+  jmp .done
 .aimUnit:
-  call .ballistaHalt
+  call .idleOnce
   mov word [U_ORDER + eax], AIMING
-  jmp .none
+.done:
+  popad
+  ret
 
-.ballistaHalt:
+; the update the table held, once, with the unit idle and one tick of wait left: eax = unit * 0x490
+.idleOnce:
   call .halt
-  mov word [IDLEA + eax], 0xFFFF
-  mov word [IDLEB + eax], 0
+  mov dword [U_COOLDOWN + eax], 0xFFFFFFFF
+  movsx eax, word [U_TYPE + eax]
+  call dword [ORIGINALS + eax*4]
+  mov eax, [CURRENT]
+  imul eax, eax, 0x490
   ret
 end if
 ]]
@@ -684,108 +694,50 @@ templates.threats = [[
   ret
 ]]
 
--- castleKey(player), stdcall: what the distance map of that player's castle is made from, its wall
--- tiles and fortified building tiles as distanceMap takes them: eax = a hash of their tiles and
--- rows, edx = how many there are. One read of the tile flags; the map is only made again when
--- these change.
-templates.castleKey = [[
+-- castleSeeds(player), stdcall: the cells (y * 400 + x) of that player's walls and fortified
+-- buildings, the ones distanceMap starts from, in the same order: SEEDS, [D+0x70] of them.
+-- eax = 1 when they are exactly the cells already in SEEDS.
+templates.castleSeeds = [[
   push ebx
   push esi
   push edi
   push ebp
-  mov ebp, [esp + 0x14]
+  sub esp, 8
   xor esi, esi
   xor edi, edi
-  xor ecx, ecx
-.tile:
-  cmp ecx, TILES
-  jge .done
-  mov eax, [FLAGS + ecx*4]
-  test eax, 0x10000500
-  jz .next
-  test eax, 0x100
-  jz .building
-  test eax, 2
-  jnz .next
-  movzx edx, byte [WOWNER + ecx]
-  and edx, 7
-  inc edx
-  cmp edx, ebp
-  jne .next
-  jmp .take
-.building:
-  movsx edx, word [BIDS + ecx*2]
-  test edx, edx
-  jle .next
-  imul edx, edx, 0x32C
-  movsx ebx, word [BTYPE + edx]
-  cmp ebx, 511
-  ja .next
-  cmp byte [FORT + ebx], 0
-  je .next
-  movsx edx, word [BOWNER + edx]
-  cmp edx, ebp
-  jne .next
-.take:
-  imul esi, esi, 0x01000193
-  movzx edx, word [TILEY + ecx*2]
-  shl edx, 17
-  xor edx, ecx
-  xor esi, edx
-  inc edi
-.next:
-  inc ecx
-  jmp .tile
-.done:
-  mov eax, esi
-  mov edx, edi
-  pop ebp
-  pop edi
-  pop esi
-  pop ebx
-  ret 4
-]]
-
--- How far every tile is from the castle of the player in [D+0x74] (its walls and fortified
--- buildings), in fifths of a tile: a two-pass chamfer over the 400x400 grid, y * 400 + x.
-templates.distanceMap = [[
-  push ebx
-  push esi
-  push edi
-  push ebp
-  mov dword [D + 0x9C], 0
   xor ebp, ebp
+  mov dword [esp], 0
 .iy:
-  cmp ebp, 400
-  jge .forward
-  lea eax, [ebp + ebp*2]
-  mov esi, [ROWS + eax*4]
-  mov edi, ebp
-  imul edi, edi, 400
-  xor ebx, ebx
+  mov eax, [esp]
+  cmp eax, 400
+  jge .done
+  lea edx, [eax + eax*2]
+  mov edx, [ROWS + edx*4]
+  sub edx, ebp
+  mov [esp + 4], edx
+  lea ebx, [ebp + 400]
 .ix:
-  cmp ebx, 400
+  cmp ebp, ebx
   jge .iny
-  lea ecx, [edi + ebx]
-  mov word [DIST + ecx*2], 30000
-  cmp byte [VALID + ecx], 0
+  cmp byte [VALID + ebp], 0
   je .inx
-  lea edx, [esi + ebx]
-  mov eax, [FLAGS + edx*4]
+  mov ecx, [esp + 4]
+  add ecx, ebp
+  mov eax, [FLAGS + ecx*4]
   test eax, 0x100
   jz .ib
   test eax, 2
   jnz .inx
-  movzx eax, byte [WOWNER + edx]
+  movzx eax, byte [WOWNER + ecx]
   and eax, 7
   inc eax
-  cmp eax, [D + 0x74]
+  cmp eax, [esp + 0x1C]
   jne .inx
-  jmp .zero
+  jmp .seed
 .ib:
   test eax, 0x10000400
   jz .inx
-  movsx eax, word [BIDS + edx*2]
+  movsx eax, word [BIDS + ecx*2]
   test eax, eax
   jle .inx
   imul eax, eax, 0x32C
@@ -795,17 +747,66 @@ templates.distanceMap = [[
   cmp byte [FORT + edx], 0
   je .inx
   movsx eax, word [BOWNER + eax]
-  cmp eax, [D + 0x74]
+  cmp eax, [esp + 0x1C]
   jne .inx
-.zero:
-  mov word [DIST + ecx*2], 0
-  mov dword [D + 0x9C], 1
+.seed:
+  cmp esi, [D + 0x70]
+  jae .differ
+  cmp [SEEDS + esi*4], ebp
+  je .same
+.differ:
+  mov edi, 1
+.same:
+  mov [SEEDS + esi*4], ebp
+  inc esi
 .inx:
-  inc ebx
+  inc ebp
   jmp .ix
 .iny:
-  inc ebp
+  inc dword [esp]
   jmp .iy
+.done:
+  cmp esi, [D + 0x70]
+  je .counted
+  mov edi, 1
+.counted:
+  mov [D + 0x70], esi
+  xor eax, eax
+  test edi, edi
+  sete al
+  add esp, 8
+  pop ebp
+  pop edi
+  pop esi
+  pop ebx
+  ret 4
+]]
+
+-- How far every cell is from the castle cells in SEEDS (castleSeeds), in fifths of a tile: a
+-- two-pass chamfer over the 400x400 grid, y * 400 + x.
+templates.distanceMap = [[
+  push ebx
+  push esi
+  push edi
+  push ebp
+  cld
+  mov edi, DIST
+  mov ecx, 80000
+  mov eax, 30000 * 0x10001
+  rep stosd
+  xor ecx, ecx
+.seed:
+  cmp ecx, [D + 0x70]
+  jge .seeded
+  mov eax, [SEEDS + ecx*4]
+  mov word [DIST + eax*2], 0
+  inc ecx
+  jmp .seed
+.seeded:
+  xor eax, eax
+  cmp dword [D + 0x70], 0
+  setne al
+  mov [D + 0x9C], eax
 .forward:
   cmp dword [D + 0x9C], 0
   je .out
@@ -974,20 +975,23 @@ templates.prepareTent = [[
   jl .out
   cmp eax, 8
   jg .out
+  mov ecx, [TICKS]
+  cmp ecx, [D + 0x78]
+  jne .check
+  cmp eax, [D + 0x74]
+  je .have
+.check:
+  mov [D + 0x78], ecx
   push eax
   push eax
-  call CASTLEKEY
+  call CASTLESEEDS
   pop ecx
   cmp ecx, [D + 0x74]
   jne .map
-  cmp eax, [D + 0x78]
-  jne .map
-  cmp edx, [D + 0x70]
-  je .have
+  test eax, eax
+  jnz .have
 .map:
   mov [D + 0x74], ecx
-  mov [D + 0x78], eax
-  mov [D + 0x70], edx
   call DISTMAP
 .have:
   cmp dword [D + 0x9C], 0
@@ -1665,7 +1669,7 @@ templates.towerFind = [[
 -- The player's ([D+0x130]) shields, siege towers, ranged engines and engineers, for lua: LIST =
 -- count, then that many unit indices (at most 1023). The unit array is too long for lua to walk.
 -- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] = 1
--- with an engineer (ENGINEERS on) to send.
+-- with an engineer (ENGINEERS on) to send. The flags are only ever set during the walk.
 templates.collect = [[
   push ebx
   push esi
@@ -1698,13 +1702,13 @@ templates.collect = [[
   je .take
   cmp eax, 30
   jne .next
-  mov dword [D + 0x138], ENGINEERS
+  or dword [D + 0x138], ENGINEERS
   jmp .take
 .tower:
-  mov dword [D + 0x134], TOWERS
+  or dword [D + 0x134], TOWERS
   jmp .take
 .order:
-  mov dword [D + 0x134], SHIELDS
+  or dword [D + 0x134], SHIELDS
 .take:
   cmp edi, 1023
   jge .done
