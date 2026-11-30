@@ -7,7 +7,7 @@ catapults_enabled: Yapay zekâ mancınıklarını ve trebuşelerini kuşatma hed
 catapults_enabled_details: Menzilli kuşatma araçları atış menzilinden düşman savunmalarına nişan alır.
 catapults_group: Yapay zekâ mancınıkları ve trebuşeleri
 catapults_on_the_way: Yolda ateş etmek için dur
-catapults_on_the_way_details: Bir kuşatma hedefi menzile girdiğinde araçlar ateş eder.
+catapults_on_the_way_details: Bir kuşatma hedefi menzile girdiğinde araçlar ateş eder; ateş balistaları düşman birliklerine de.
 catapults_other_enemies: Menzildeki diğer düşmanlara da ateş et
 catapults_other_enemies_details: Atanan rakip menzil dışındayken araçlar diğer düşman binalarına ateş edebilir.
 fixes: Düzeltmeler

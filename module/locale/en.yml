@@ -7,7 +7,7 @@ catapults_enabled: Aim AI catapults and trebuchets at siege targets
 catapults_enabled_details: Ranged engines aim at enemy defenses from firing range.
 catapults_group: AI catapults and trebuchets
 catapults_on_the_way: Stop to fire on the way
-catapults_on_the_way_details: Engines fire when a siege target comes into range.
+catapults_on_the_way_details: Engines fire when a siege target comes into range; fire ballistas also at enemy troops.
 catapults_other_enemies: Also fire at other enemies in range
 catapults_other_enemies_details: Engines can fire at other enemy buildings when their assigned opponent is out of range.
 fixes: Fixes

@@ -7,7 +7,7 @@ catapults_enabled: KI-Katapulte und Triboke auf Belagerungsziele ausrichten
 catapults_enabled_details: Fernkampf-Belagerungsgeräte zielen aus Schussreichweite auf feindliche Verteidigungen.
 catapults_group: KI-Katapulte und Triboke
 catapults_on_the_way: Unterwegs zum Feuern anhalten
-catapults_on_the_way_details: Geräte feuern, sobald ein Belagerungsziel in Reichweite kommt.
+catapults_on_the_way_details: Geräte feuern, sobald ein Belagerungsziel in Reichweite kommt, Feuerballisten auch auf feindliche Truppen.
 catapults_other_enemies: Auch auf andere Gegner in Reichweite feuern
 catapults_other_enemies_details: Geräte können andere feindliche Gebäude beschießen, wenn der zugewiesene Gegner außer Reichweite ist.
 fixes: Korrekturen

@@ -15,6 +15,9 @@
      search above) shoots it.
      The search is for the engine's siege target player only; once that player's lord is dead
      it takes any enemy, so the engines go on with the next opponent.
+     A walking AI fire ballista checks every 16 ticks too, with the game's own target rules of
+     an idle AI fire ballista: an enemy unit in range, else a burnable enemy building. With one
+     it stops and goes idle, and the game's idle code shoots it.
 
   2. Siege tents. Every tent spot the AI ever used stayed marked as used for the rest of the
      game, so in a long game the tents went further and further out. A spot is free again
@@ -219,13 +222,29 @@ local UPDATE_CURRENT_BYTE = { 0xA1 }
 local AOB_STOP_WALKING = "8B 44 24 04 69 C0 90 04 00 00 03 C1 33 C9 66 89 88 ? ? 00 00 66 89 88 ? ? 00 00 "
   .. "66 89 88 ? ? 00 00 66 89 88 ? ? 00 00 C2 04 00"
 local TILE_FLAGS_OPERAND = 0x03
+-- UpdateFireBallista, an idle AI fire ballista choosing its target: targetingType 3, then with the
+-- closest enemy within the gate acquireShootTarget(unit) for an enemy unit in range, else
+-- aiFindBuildingToAttack(owner, x, y, radius) for a burnable enemy building. acquireShootTarget is
+-- found through this call, as other modules rewrite its first bytes.
+local FB = {
+  AOB_FIRE_BALLISTA = "66 C7 86 ? ? ? ? 03 00 66 81 BE ? ? ? ? ? ? 7F 14 A1 ? ? ? ? 50 B9 ? ? ? ? E8",
+  FB_TARGETING = { 0x00, { 0x66, 0xC7, 0x86 } },    -- mov word [esi + targetingType], 3
+  FB_SEARCH = 0x07,
+  FB_ENEMY = { 0x09, { 0x66, 0x81, 0xBE } },        -- cmp word [esi + closest enemy], gate
+  FB_GATE = 0x10,
+  FB_UNITS_STATE = { 0x1A, { 0xB9 } },
+  FB_ACQUIRE = 0x1F,                                -- call acquireShootTarget
+  FB_RADIUS = { 0x48, { 0x6A } },                   -- push radius (tiles)
+  FB_BUILDINGS_STATE = { 0x4D, { 0xB9 } },
+  FB_FIND_BUILDING = 0x52,                          -- call aiFindBuildingToAttack
+}
 
 ---------------------------------------------------------------------------------------
 -- Layouts (the same in both executables unless read from code above)
 ---------------------------------------------------------------------------------------
 
 local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98, TARGET_UID = 0xA0,
-  X = 0xC4, Y = 0xC6, DEPOSIT = 0x388,
+  X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
   TILE = 0xD4, DYING = 0x2A0, ORDER_STATE = 0x2C0, TRIBE = 0x2D8, TARGET = 0x336,
   TARGETING = 0x39C, WALL_TILE = 0x3A8, DOCK_TILE = 0x3B8, SIEGE_BYTE = 0x3FE, WALL_X = 0x3E8,
   WALL_Y = 0x3EA, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
@@ -376,6 +395,14 @@ local function number(config, group, name, low, high)
     log(WARNING, "Improved Siegeengines: " .. name .. " is outside the allowed values. Using the default.")
   end
   return DEFAULTS[group][name]
+end
+
+local function try(purpose, fn)
+  local ok, message = pcall(fn)
+  if not ok then
+    log(ERROR, purpose .. " is off. " .. tostring(message))
+  end
+  return ok
 end
 
 -- A cdecl function with no arguments that runs `callback` in lua.
@@ -1203,11 +1230,30 @@ local function enableDocking()
   G.freeTile = free
 end
 
--- Walking AI catapults and trebuchets: the module's stub goes into the unit update table for
--- both types and chains on to whatever the table held.
-local WALK_TYPES = { UT.CATAPULT, UT.TREBUCHET }
+-- Walking AI catapults, trebuchets and fire ballistas: the module's stub goes into the unit update
+-- table for these types and chains on to whatever the table held.
 local WALK_EVERY = 15                        -- every 16 ticks, staggered by unit
 
+-- The idle AI fire ballista's own target rules, as the walking check calls them.
+local function fireBallistaRules()
+  local purpose = "the fire ballista's target choice"
+  local at = scan(FB.AOB_FIRE_BALLISTA, purpose)
+  local targeting = operand(at, FB.FB_TARGETING, purpose)
+  local enemy = operand(at, FB.FB_ENEMY, purpose)
+  if targeting ~= G.units + U.TARGETING or enemy ~= G.units + U.CLOSEST_ENEMY
+    or operand(at, FB.FB_UNITS_STATE, purpose) ~= G.unitsState
+    or operand(at, FB.FB_BUILDINGS_STATE, purpose) ~= G.buildingsState then
+    error("the unit layout could not be verified", 0)
+  end
+  expectBytes(at + FB.FB_RADIUS[1], FB.FB_RADIUS[2], purpose)
+  return { BALLISTA = UT.FIRE_BALLISTA, U_TARGETING = targeting, U_ENEMY = enemy,
+    SEARCHING = u16(at + FB.FB_SEARCH), GATE = s16(at + FB.FB_GATE),
+    RADIUS = byte(at + FB.FB_RADIUS[1] + 1), BS = G.buildingsState,
+    ACQUIRE = callTarget(at + FB.FB_ACQUIRE, "acquireShootTarget"),
+    FINDBUILDING = callTarget(at + FB.FB_FIND_BUILDING, "aiFindBuildingToAttack") }
+end
+
+-- Returns whether fire ballistas are checked as well.
 local function enableWalking()
   bind.readTick()
   local call = scan(AOB_UPDATE_CALL, "where every unit's update function is called")
@@ -1217,15 +1263,20 @@ local function enableWalking()
   local stop = scan(AOB_STOP_WALKING, "the game's stop walking")
   local originals = core.allocate(UNIT_TYPES * 4, true)
   for kind = 0, UNIT_TYPES - 1 do wr32(originals + kind * 4, rd32(tableAt + kind * 4)) end
-  local check = assemble(templates.walkCheck, values({
+  local walk = {
     CURRENT = current, EVERY = WALK_EVERY, ORIGINALS = originals, STOP = stop, SEARCH = G.search, LIVE = G.live,
     U_OWNER = G.units + U.OWNER, U_ORDER = G.units + U.ORDER_STATE, U_TYPE = G.units + U.TYPE,
     U_X = G.units + U.X, U_Y = G.units + U.Y, U_TARGETP = G.units + U.SIEGE_TARGET,
     U_COOLDOWN = G.units + U.COOLDOWN, AITYPE = G.players + P.AI_TYPE, PSTRIDE = P.STRIDE,
-    FIRST = UT.CATAPULT, LAST = UT.TREBUCHET }))
-  for _, kind in ipairs(WALK_TYPES) do
+    FIRST = UT.CATAPULT, LAST = UT.TREBUCHET }
+  local ballistas = try("fire ballistas shooting on the way", function()
+    for name, value in pairs(fireBallistaRules()) do walk[name] = value end
+  end)
+  local check = assemble(templates.walkCheck, values(walk))
+  for _, kind in ipairs({ UT.CATAPULT, UT.TREBUCHET, ballistas and UT.FIRE_BALLISTA or nil }) do
     patch(tableAt + kind * 4, core.itob(check), 4)
   end
+  return ballistas
 end
 
 local function enableOil()
@@ -1314,14 +1365,6 @@ local function enableOil()
   patch(auto + OILAT.AUTO_OIL_TAKE[1], jumpCode(auto + OILAT.AUTO_OIL_TAKE[1], take, OILAT.AUTO_OIL_TAKE_SIZE),
     OILAT.AUTO_OIL_TAKE_SIZE)
   patch(pot + OILAT.OIL_POT_FIRE, { 0xE8, core.itob(core.getRelativeAddress(pot + OILAT.OIL_POT_FIRE, spread, -5)) }, 5)
-end
-
-local function try(purpose, fn)
-  local ok, message = pcall(fn)
-  if not ok then
-    log(ERROR, purpose .. " is off. " .. tostring(message))
-  end
-  return ok
 end
 
 local function enableCommands()
@@ -1452,7 +1495,7 @@ return {
     local state = {}
     state.catapults = O.catapults and try("catapults and trebuchets choosing targets", enableCatapults)
     state.walking = O.onTheWay and state.catapults and try("catapults and trebuchets shooting on the way",
-      enableWalking)
+      function() state.ballistas = enableWalking() end)
     state.scatter = O.scatter < 100 and try("catapult and trebuchet scatter", enableScatter)
     state.standing = O.standing and try("siege engines dropping destroyed targets", enableStandingTargets)
     state.tents = (O.freeSpots or O.tentRange) and try("siege tent placement", enableTents)
@@ -1498,11 +1541,12 @@ return {
       word(O.passengers, state.riders), word(O.aiPassengers, state.riders)))
     log(INFO, string.format("%s: oil aim %s, oil spread %s (%d tiles, building damage %s)", MODULE_NAME,
       word(O.oilAim, state.oil), word(O.oilSpread, state.oil), O.oilAmount, O.oilDamage and "on" or "off"))
-    log(INFO, string.format("%s: catapults %s, shooting on the way %s, other enemies %s, scatter %s, "
-      .. "destroyed targets dropped %s, "
+    log(INFO, string.format("%s: catapults %s, shooting on the way %s (fire ballistas %s), other enemies %s, "
+      .. "scatter %s, destroyed targets dropped %s, "
       .. "tent spots %s, tents by range %s "
       .. "(up to %d tiles short), engineers into tents %s, tower docking %s, tower orders %s, shields %s",
       MODULE_NAME, word(O.catapults, state.catapults), word(O.onTheWay, state.walking),
+      word(O.onTheWay, state.ballistas),
       O.otherEnemies and "on" or "off",
       O.scatter >= 100 and "the game's own" or (state.scatter and (O.scatter .. "%") or "unavailable"),
       word(O.standing, state.standing),

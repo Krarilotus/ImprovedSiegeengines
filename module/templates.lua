@@ -262,12 +262,17 @@ templates.livePlayer = [[
   ret
 ]]
 
--- In the unit update table for catapults and trebuchets (cdecl, no arguments; the unit is the
--- current unit). Every 16 ticks an AI engine that walks (state 1 or 0x65) or creeps forward in
--- the AI's siege steps (9) runs the module's target search; with a target in range it stops
--- walking and goes idle (state 0, no wait), so that this same tick the game's idle code calls
--- harassBuildingsWithSiegeAI, whose hooked start finds the target again and shoots it. Then
--- whatever update function the table held runs.
+-- In the unit update table for catapults, trebuchets and fire ballistas (cdecl, no arguments; the
+-- unit is the current unit). Every 16 ticks an AI engine that walks (state 1 or 0x65) or creeps
+-- forward in the AI's siege steps (9) looks for a target from where it stands; with one it stops
+-- walking and goes idle (state 0, no wait), so that this same tick the game's idle code shoots
+-- it. Then whatever update function the table held runs.
+-- Catapults and trebuchets run the module's target search, which the hooked start of
+-- harassBuildingsWithSiegeAI repeats when idle. A fire ballista (only when ACQUIRE is passed) runs
+-- the checks of the game's idle AI fire ballista: with its closest enemy within GATE,
+-- acquireShootTarget for an enemy unit in range (targetingType SEARCHING, put back when it finds
+-- none); else aiFindBuildingToAttack for a burnable enemy building within RADIUS tiles, at most
+-- its range.
 templates.walkCheck = [[
   cmp dword [D + 0x00], 0
   je .go
@@ -294,11 +299,15 @@ templates.walkCheck = [[
   cmp dword [AITYPE + edx], 0
   je .go
   movsx edx, word [U_TYPE + ecx]
-  cmp edx, FIRST
-  jl .go
-  cmp edx, LAST
-  jg .go
   pushad
+if defined ACQUIRE
+  cmp edx, BALLISTA
+  je .ballista
+end if
+  cmp edx, FIRST
+  jl .none
+  cmp edx, LAST
+  jg .none
   mov eax, [RANGE + edx*4]
   sub eax, 2
   jle .none
@@ -315,6 +324,7 @@ templates.walkCheck = [[
   call SEARCH
   test eax, eax
   jz .none
+.stop:
   push dword [CURRENT]
   mov ecx, US
   call STOP
@@ -329,6 +339,41 @@ templates.walkCheck = [[
   imul eax, eax, 0x490
   movsx eax, word [U_TYPE + eax]
   jmp dword [ORIGINALS + eax*4]
+if defined ACQUIRE
+.ballista:
+  mov esi, ecx
+  movsx eax, word [U_ENEMY + esi]
+  cmp eax, GATE
+  jg .building
+  movzx ebx, word [U_TARGETING + esi]
+  mov word [U_TARGETING + esi], SEARCHING
+  push dword [CURRENT]
+  mov ecx, US
+  call ACQUIRE
+  test eax, eax
+  jnz .stop
+  mov [U_TARGETING + esi], bx
+.building:
+  mov eax, [RANGE + BALLISTA*4]
+  cmp eax, RADIUS
+  jle .radius
+  mov eax, RADIUS
+.radius:
+  test eax, eax
+  jle .none
+  push eax
+  movsx eax, word [U_Y + esi]
+  push eax
+  movsx eax, word [U_X + esi]
+  push eax
+  movsx eax, word [U_OWNER + esi]
+  push eax
+  mov ecx, BS
+  call FINDBUILDING
+  test eax, eax
+  jz .none
+  jmp .stop
+end if
 ]]
 
 templates.catapultSearch = [[

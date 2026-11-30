@@ -15,11 +15,12 @@ it from where it stands. Civilian buildings are only shot at once no fortificati
 at all is in reach. (The game's own search looks one direction at a time and ignores walls
 that have been shot down a bit, which is why catapults used to drive right up to the wall.)
 
-**Catapults and trebuchets stop to shoot on the way.** The game only looks for a target while a
-siege engine stands still, so AI catapults on a raid, marching with the army or creeping towards
-the walls rolled past everything in range. Now a walking AI catapult or trebuchet looks all round
-every few moments and stops to shoot as soon as an enemy wall, tower, gatehouse or building is in
-its range.
+**Siege engines stop to shoot on the way.** The game only looks for a target while a siege engine
+stands still, so AI catapults and fire ballistas on a raid, marching with the army or creeping
+towards the walls rolled past everything in range. Now a walking AI catapult or trebuchet looks
+all round every few moments and stops to shoot as soon as an enemy wall, tower, gatehouse or
+building is in its range. A walking AI fire ballista stops for what it would shoot standing
+still: enemy troops in its range, else an enemy building that burns.
 
 **On to the next opponent.** A catapult or trebuchet only aims at the player its army was sent
 against. Once that player is beaten (his lord is dead), it shoots at any other enemy in range

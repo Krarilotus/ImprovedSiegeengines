@@ -7,7 +7,7 @@ catapults_enabled: 让 AI 投石车与重型投石机瞄准攻城目标
 catapults_enabled_details: 远程攻城器械在射程内瞄准敌方防御工事。
 catapults_group: AI 投石车与重型投石机
 catapults_on_the_way: 行进途中停下开火
-catapults_on_the_way_details: 攻城目标进入射程时，攻城器械便停下开火。
+catapults_on_the_way_details: 攻城目标进入射程时，攻城器械便停下开火；火焰弩炮也会射击敌军。
 catapults_other_enemies: 也向射程内的其他敌人开火
 catapults_other_enemies_details: 指定对手不在射程内时，攻城器械可向其他敌方建筑开火。
 fixes: 修正

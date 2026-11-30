@@ -7,7 +7,7 @@ catapults_enabled: Viser des cibles de siège avec les catapultes et trébuchets
 catapults_enabled_details: Les engins à distance visent les défenses ennemies depuis leur portée de tir.
 catapults_group: Catapultes et trébuchets IA
 catapults_on_the_way: S’arrêter pour tirer en chemin
-catapults_on_the_way_details: Les engins tirent dès qu’une cible de siège entre à portée.
+catapults_on_the_way_details: Les engins tirent dès qu’une cible de siège entre à portée ; les balistes incendiaires aussi sur les troupes ennemies.
 catapults_other_enemies: Tirer aussi sur d’autres ennemis à portée
 catapults_other_enemies_details: Les engins peuvent viser d’autres bâtiments ennemis quand leur adversaire désigné est hors de portée.
 fixes: Correctifs

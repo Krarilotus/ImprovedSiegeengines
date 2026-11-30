@@ -125,6 +125,15 @@ def check(name, e):
     need(leader == 0x5A, name + ' troop leader offset %X' % leader)
     first = operand(cmd, 'CMD_UNITS')
     maxu = (operand(cmd, 'CMD_LAST') - first) // 0x490 + 1
+    fb = scan('AOB_FIRE_BALLISTA')
+    units = first - 0x490 - 0x8E
+    need(operand(fb, 'FB_TARGETING') == units + 0x39C and operand(fb, 'FB_ENEMY') == units + 0x2A6
+         and operand(fb, 'FB_UNITS_STATE') == units - 0x614
+         and operand(fb, 'FB_BUILDINGS_STATE') == btype - 0xD2 - 0x14, name + ' fire ballista layout')
+    expect(fb + SITE['FB_RADIUS'][0], SITE['FB_RADIUS'][1], 'FB_RADIUS')
+    print('         fire ballista %X acquireShootTarget %X aiFindBuildingToAttack %X gate %X radius %d' % (fb,
+        call(fb + NUM['FB_ACQUIRE'], 'acquire'), call(fb + NUM['FB_FIND_BUILDING'], 'find building'),
+        e.u32(fb + NUM['FB_GATE']) & 0xFFFF, e.b(fb + SITE['FB_RADIUS'][0] + 1, 1)[0]))
     call(cmd + SITE['CMD_MOVE'][0], 'move'); call(cmd + SITE['CMD_ASSIGN'][0], 'assign')
     free = scan('AOB_FREE_TILE', NUM['FREE_TILE_START'])
     expect(free, BYTES['FREE_TILE_PROLOGUE'], 'FREE_TILE_PROLOGUE')

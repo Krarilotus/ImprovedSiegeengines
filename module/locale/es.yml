@@ -7,7 +7,7 @@ catapults_enabled: Apuntar catapultas y trabuquetes de la IA a objetivos de ased
 catapults_enabled_details: Las máquinas a distancia apuntan a las defensas enemigas desde su alcance de tiro.
 catapults_group: Catapultas y trabuquetes de la IA
 catapults_on_the_way: Detenerse a disparar en el camino
-catapults_on_the_way_details: Las máquinas disparan cuando un objetivo de asedio entra en alcance.
+catapults_on_the_way_details: Las máquinas disparan cuando un objetivo de asedio entra en alcance; las balistas de fuego, también a tropas enemigas.
 catapults_other_enemies: Disparar también a otros enemigos al alcance
 catapults_other_enemies_details: Las máquinas pueden disparar a otros edificios enemigos si su rival asignado está fuera de alcance.
 fixes: Correcciones

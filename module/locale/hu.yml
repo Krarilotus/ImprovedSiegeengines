@@ -7,7 +7,7 @@ catapults_enabled: MI katapultok és hajítógépek célzása ostromcélpontokra
 catapults_enabled_details: A távolsági ostromgépek lőtávolból veszik célba az ellenséges védműveket.
 catapults_group: MI katapultok és hajítógépek
 catapults_on_the_way: Megállás tüzelésre útközben
-catapults_on_the_way_details: Az ostromgépek lőnek, amint egy ostromcélpont lőtávolba kerül.
+catapults_on_the_way_details: Az ostromgépek lőnek, amint egy ostromcélpont lőtávolba kerül; a tűzballiszták az ellenséges csapatokra is.
 catapults_other_enemies: Lövés más, lőtávolban lévő ellenségekre is
 catapults_other_enemies_details: Az ostromgépek más ellenséges épületekre is lőhetnek, ha a kijelölt ellenfél lőtávolon kívül van.
 fixes: Javítások
