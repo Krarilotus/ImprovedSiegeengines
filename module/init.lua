@@ -206,9 +206,11 @@ local OILAT = {
 }
 
 -- UpdateCatapult: its call of setDestinationForUnit. Several modules hook that function's own
--- first bytes, so it is found through a call (and called through their hooks).
+-- first bytes, so it is found through a call (and called through their hooks). Its call of
+-- removeUnitFromTribe (mov ecx, the troops) takes a unit out of its troop.
 local AOB_UPDATE_CATAPULT = "83 EC 74 53 8B 1D ? ? ? ? 55 56"
 local CATAPULT_SET_DESTINATION = 0x87F
+local CATAPULT_LEAVE_TRIBE = { 0x679, { 0xB9 } }
 local AOB_PLAYER_AIC = "69 C0 F4 39 00 00 8B 88 ? ? ? ? 69 C9 A4 02 00 00"
 -- The defense-row mapper body, after AIV Troop Behaviour's ten-byte hook.
 local AOB_UNIT_TYPE = "0F B7 88 ? ? ? ? 66 83 F9 01 0F BF 90 ? ? ? ? 75 09 0F BF 88 ? ? ? ? EB 03 0F BF C9"
@@ -788,7 +790,8 @@ local function buildingAt(index) return G.buildings + index * B.STRIDE end
 
 -- Send an engineer into a siege building the way the game's own order does: the entrance test
 -- first (it moves a blocked entrance to a free side), then the way there, then the walk. The
--- tent order is written only once the game accepted the walk.
+-- tent order is written only once the game accepted the walk. An engineer of the attack engineer
+-- troop then leaves it: the game's assault batch counts that troop's members as free engineers.
 local function sendEngineer(unit, building, player)
   local a, ba = unitAt(unit), buildingAt(building)
   if F.entrance(G.buildingsState, building, 1, s16(a + U.X), s16(a + U.Y)) == 0 then return false end
@@ -800,6 +803,8 @@ local function sendEngineer(unit, building, player)
   local to, from = s16(G.area + 2 * entry), s16(G.area + 2 * rd32(a + U.TILE))
   if F.navigate(G.pathFinder, player, to, from, 0) == 0 then return false end
   if F.setDestination(G.unitsState, unit, ex, ey, 0) == 0 then return false end
+  local tribe = s16(a + U.TRIBE)
+  if tribe > 0 and tribe == slotTribe(player, SLOT_ENGINEERS) then F.leaveTribe(G.tribes, unit, tribe) end
   wr16(a + U.TARGET, building)
   wr32(a + U.TARGET_UID, rd32(ba + B.UID))
   wr16(a + U.ORDER_STATE, STATE_TO_TENT)
@@ -988,8 +993,10 @@ function bind.readTroopOrders(command)
 end
 
 function bind.readDestination()
-  F.setDestination = F.setDestination or core.exposeCode(callTarget(scan(AOB_UPDATE_CATAPULT,
-    "the catapult update") + CATAPULT_SET_DESTINATION, "setDestinationForUnit"), 5, 1)
+  if F.setDestination then return end
+  G.catapultUpdate = scan(AOB_UPDATE_CATAPULT, "the catapult update")
+  F.setDestination = core.exposeCode(callTarget(G.catapultUpdate + CATAPULT_SET_DESTINATION,
+    "setDestinationForUnit"), 5, 1)
 end
 
 function bind.readData()
@@ -1432,6 +1439,11 @@ local function enableCommands()
   if O.engineers then
     O.engineers = try("engineers into their siege tents", function()
       bind.readDestination()
+      if operand(G.catapultUpdate, CATAPULT_LEAVE_TRIBE, "removeUnitFromTribe") ~= G.tribes then
+        error("removeUnitFromTribe is not the code this module knows", 0)
+      end
+      F.leaveTribe = core.exposeCode(callTarget(G.catapultUpdate + CATAPULT_LEAVE_TRIBE[1] + 5,
+        "removeUnitFromTribe"), 3, 1)
       local order = scan(AOB_INSTRUCTION, "the troop order code")
       F.entrance = core.exposeCode(callTarget(order + INSTRUCTION_ENTRANCE, "the entrance test"), 5, 1)
       F.deselect = core.exposeCode(callTarget(order + INSTRUCTION_DESELECT, "deselectUnit"), 2, 1)
