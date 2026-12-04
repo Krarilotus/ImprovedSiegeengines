@@ -315,7 +315,7 @@ local MELEE_THREATS = { 24, 25, 26, 27, 28, 37, 55, 71, 73, 75 }
 local FORTIFICATIONS = { 45, 46, 47, 48, 49, 60, 61, 74, 75, 76, 77, 78 }
 
 local ORDER_WALL, STATE_TO_WALL, STATE_DOCKING = 0x17, 0x65, 8
-local STATE_IDLE, STATE_TO_TENT = 0, 8
+local STATE_IDLE, STATE_TO_TENT, STATE_ASSEMBLY = 0, 8, 105
 local ENGINEER_RADIUS = 60       -- idle engineers this close to a tent may be sent into it
 local STUCK_ROUNDS = 3           -- AI rounds an engineer may stand still on its way to a tent
 local KIND_TOWER_WALLS = 0x414
@@ -837,6 +837,9 @@ local function commandEngineers(player, units)
               onTheWay[engineer] = seen
             end
             if seen.rounds >= STUCK_ROUNDS then mine[#mine + 1] = engineer else need = need - 1 end
+          elseif state == STATE_ASSEMBLY and ours then
+            -- sent to the engineer assembly while its tent still waits for crew
+            mine[#mine + 1] = engineer
           elseif state == STATE_IDLE then
             if ours then
               mine[#mine + 1] = engineer
