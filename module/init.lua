@@ -282,7 +282,7 @@ local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98,
   X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
   TILE = 0xD4, DYING = 0x2A0, ORDER_STATE = 0x2C0, TRIBE = 0x2D8, TARGET = 0x336,
   TARGETING = 0x39C, WALL_TILE = 0x3A8, DOCK_TILE = 0x3B8, SIEGE_BYTE = 0x3FE, WALL_X = 0x3E8,
-  MAN_ENGINE = 0x39E, WALL_Y = 0x3EA, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
+  MAN_ENGINE = 0x39E, WALL_Y = 0x3EA, CREW = 0x3B4, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
 local P = { STRIDE = 0x39F4, HAS_KEEP = 0x94, KEEP_TILE = 0x1E0, LORD = 0x21F8, LORD_UID = 0x21FC,
   AI_TYPE = 0x2300, ATTACKED = 0x2BD8,
   TRIBE_IDS = 0x310C, TRIBE_UIDS = 0x329C }
@@ -309,7 +309,7 @@ local TOWER_RADIUS = 100
 local TOWER_TESTS = 32
 local WIDE_STRIDE = 0x177BC
 
-local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
+local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, RAM = 59, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
 local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
 local UNIT_TYPES = 80
 
@@ -601,7 +601,8 @@ local function siegeUnits(player)
     elseif s16(a + U.TRIBE) <= 0 then
       found.skipped.noTroop = found.skipped.noTroop + 1
     else
-      local list = kind == UT.SHIELD and found.shields or found.towers
+      local list = kind == UT.SHIELD and found.shields
+        or kind == UT.TOWER and found.towers or found.assault
       list[#list + 1] = index
       if kind == UT.TOWER then found.assault[#found.assault + 1] = index end
     end
@@ -759,6 +760,10 @@ local function commandTowers(player, units)
     else
       towerStill[tower] = nil
     end
+    -- an unmanned tower waiting for its crew is neither stuck nor refused by its wall
+    if u16(a + U.CREW) == 0 and u16(a + U.ORDER_STATE) == CREWING.WAITING then
+      busy, towerMode[tower] = true, nil
+    end
     if not busy and unitAlive(tower) then
       -- given a wall from the AI's list last round and still not on its way: the list fails it
       if towerMode[tower] == "list" then listFailed[tower] = true end
@@ -905,8 +910,8 @@ end
 -- attack engineer counts for its nearest such engine, and an engine takes the nearest of those
 -- once they make up its crew with the engineers on their way or beside it. An engineer that stands
 -- idle away from the engine it was sent to is sent there again only when, after every engine had
--- its own, he and the engineers left complete its crew. A tower is crewed only while it stands. The
--- troop is only for the order: its engineers leave it again, as the tent crews walk.
+-- its own, he and the engineers left complete its crew. A tower or ram is crewed only while it
+-- stands. The troop is only for the order: its engineers leave it again, as the tent crews walk.
 local function crewEngines(player, units)
   local waiting, short = {}, {}
   for _, engine in ipairs(units.assault) do

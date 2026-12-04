@@ -54,7 +54,7 @@ tiles (a setting) short of the engine's range, so it can hit things further insi
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
 engineers nearby filling in. A tent walled in completely gets its engineers as soon as a way
-opens. A catapult, trebuchet, fire ballista or siege tower its tent finished short of crew gets
+opens. A catapult, trebuchet, fire ballista, siege tower or ram its tent finished short of crew gets
 the idle attack engineers nearest to it, late arrivals included, once they make up its crew.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its

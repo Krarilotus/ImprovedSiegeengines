@@ -1726,12 +1726,12 @@ templates.towerFind = [[
 -- 4. Shields and siege towers in the AI's command round
 ---------------------------------------------------------------------------------------
 
--- The player's ([D+0x130]) shields, siege towers, ranged engines and engineers, for lua: LIST =
--- count, then that many unit indices (at most 1023). The unit array is too long for lua to walk.
--- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] bit 0
--- with an engineer (ENGINEERS on) to send, bit 1 with an unmanned tower or ranged engine of the
--- attacking army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes them). The flags
--- are only ever set during the walk.
+-- The player's ([D+0x130]) shields, siege towers, rams, ranged engines and engineers, for lua:
+-- LIST = count, then that many unit indices (at most 1023). The unit array is too long for lua to
+-- walk. [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138]
+-- bit 0 with an engineer (ENGINEERS on) to send, bit 1 with an unmanned tower, ram or ranged engine
+-- of the attacking army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes
+-- them). The flags are only ever set during the walk.
 templates.collect = [[
   push ebx
   push esi
@@ -1761,6 +1761,8 @@ templates.collect = [[
   cmp eax, 41
   je .ranged
   cmp eax, 77
+  je .ranged
+  cmp eax, 59
   je .ranged
   cmp eax, 30
   jne .next
