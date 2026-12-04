@@ -305,7 +305,7 @@ local TOWER_RADIUS = 100
 local TOWER_TESTS = 32
 local WIDE_STRIDE = 0x177BC
 
-local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, RAM = 59, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
+local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
 local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
 local UNIT_TYPES = 80
 
@@ -571,7 +571,7 @@ local function attackEngine(index, player)
 end
 
 local function siegeUnits(player)
-  local found = { shields = {}, towers = {}, rams = {}, engines = {}, engineers = {},
+  local found = { shields = {}, towers = {}, engines = {}, assault = {}, engineers = {},
     skipped = { notTent = 0, camp = 0, noTroop = 0, homeEngines = 0 } }
   for i = 1, math.min(rd32(G.list), 1023) do
     local index = rd32(G.list + 4 * i)
@@ -581,6 +581,9 @@ local function siegeUnits(player)
       if unitAlive(index) then found.engineers[#found.engineers + 1] = index end
     elseif RANGED_ENGINES[kind] then
       if unitAlive(index) then
+        if byte(a + U.SIEGE_BYTE) == 3 and u16(a + U.BEHAVIOUR) ~= 0x15 then
+          found.assault[#found.assault + 1] = index
+        end
         if attackEngine(index, player) then
           found.engines[#found.engines + 1] = index
         else
@@ -594,7 +597,7 @@ local function siegeUnits(player)
     elseif s16(a + U.TRIBE) <= 0 then
       found.skipped.noTroop = found.skipped.noTroop + 1
     else
-      local list = kind == UT.SHIELD and found.shields or kind == UT.RAM and found.rams or found.towers
+      local list = kind == UT.SHIELD and found.shields or found.towers
       list[#list + 1] = index
     end
   end
@@ -892,10 +895,17 @@ end
 -- A tent finished short of its crew spawns its engine unmanned and sends its worker out; the
 -- engineers still on their way find no tent (0x41F524). The game mans its harassment engines with
 -- a troop of idle engineers and the order to man an engine, which sends no more than the engine's
--- free seats (0x4D2314). Each round the attacking army's engines, rams and towers get the same
--- from the nearest idle attack engineers, less those already on their way to that engine. The
--- troop is only for the order: its engineers leave it again, as the game's tent crews walk.
+-- free seats (0x4D2314). The attacking army's ranged engines get the same, each seat the nearest
+-- idle attack engineer, less those already on their way. The order sends each engineer to a spot
+-- beside the engine where it stands, so rams and towers, which move, are left out. The troop is
+-- only for the order: its engineers leave it again, as the game's tent crews walk.
 local function crewEngines(player, units)
+  local short = {}
+  for _, engine in ipairs(units.assault) do
+    local seats = F.seats(G.unitsState, engine)
+    if seats > 0 then short[#short + 1] = { engine, seats } end
+  end
+  if #short == 0 then return end
   local reserved = slotTribe(player, SLOT_ENGINEERS)
   local free, coming = {}, {}
   for _, engineer in ipairs(units.engineers) do
@@ -905,41 +915,34 @@ local function crewEngines(player, units)
       local engine = s16(a + U.MAN_ENGINE)
       coming[engine] = (coming[engine] or 0) + 1
     elseif CREWING.IDLE[state] and s16(a + U.BEHAVIOUR) == 10 and (tribe == 0 or tribe == reserved) then
-      free[#free + 1] = engineer
+      free[#free + 1] = { engineer, s16(a + U.X), s16(a + U.Y), tribe }
     end
   end
-  for _, list in ipairs({ units.engines, units.rams, units.towers }) do
-    for _, engine in ipairs(list) do
-      if #free == 0 then return end
-      local need = unitAlive(engine) and F.seats(G.unitsState, engine) - (coming[engine] or 0) or 0
-      if need > 0 then
-        local e = unitAt(engine)
-        local ex, ey = s16(e + U.X), s16(e + U.Y)
-        local near = {}
-        for i, engineer in ipairs(free) do
-          local a = unitAt(engineer)
-          near[i] = { engineer, (s16(a + U.X) - ex) ^ 2 + (s16(a + U.Y) - ey) ^ 2 }
+  for _, entry in ipairs(short) do
+    local engine = entry[1]
+    local need = math.min(entry[2] - (coming[engine] or 0), #free)
+    if need > 0 then
+      local troop = F.createTribe(G.tribes, player)
+      if troop <= 0 then return end
+      local e = unitAt(engine)
+      local ex, ey = s16(e + U.X), s16(e + U.Y)
+      local crew = {}
+      for k = 1, need do
+        local best, distance = 1, math.huge
+        for i, f in ipairs(free) do
+          local d = (f[2] - ex) ^ 2 + (f[3] - ey) ^ 2
+          if d < distance then best, distance = i, d end
         end
-        table.sort(near, function(p, q) return p[2] < q[2] end)
-        local troop = F.createTribe(G.tribes, player)
-        if troop <= 0 then return end
-        local crew = math.min(need, #near)
-        free = {}
-        for i, entry in ipairs(near) do
-          if i <= crew then
-            local tribe = s16(unitAt(entry[1]) + U.TRIBE)
-            if tribe > 0 then F.leaveTribe(G.tribes, entry[1], tribe) end
-            F.addToTribe(G.tribes, entry[1], troop)
-          else
-            free[#free + 1] = entry[1]
-          end
-        end
-        F.instruct(G.tribes, troop, CREWING.MAN, engine, rd32(e + U.UID), 0)
-        for i = 1, crew do
-          if s16(unitAt(near[i][1]) + U.TRIBE) == troop then F.leaveTribe(G.tribes, near[i][1], troop) end
-        end
-        diag("player %d: %d engineers sent to man engine %d", player, crew, engine)
+        local f = table.remove(free, best)
+        crew[k] = f[1]
+        if f[4] > 0 then F.leaveTribe(G.tribes, f[1], f[4]) end
+        F.addToTribe(G.tribes, f[1], troop)
       end
+      F.instruct(G.tribes, troop, CREWING.MAN, engine, rd32(e + U.UID), 0)
+      for _, engineer in ipairs(crew) do
+        if s16(unitAt(engineer) + U.TRIBE) == troop then F.leaveTribe(G.tribes, engineer, troop) end
+      end
+      diag("player %d: %d engineers sent to man engine %d", player, need, engine)
     end
   end
 end

@@ -1726,10 +1726,12 @@ templates.towerFind = [[
 -- 4. Shields and siege towers in the AI's command round
 ---------------------------------------------------------------------------------------
 
--- The player's ([D+0x130]) shields, siege towers, rams, ranged engines and engineers, for lua: LIST =
+-- The player's ([D+0x130]) shields, siege towers, ranged engines and engineers, for lua: LIST =
 -- count, then that many unit indices (at most 1023). The unit array is too long for lua to walk.
--- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] = 1
--- with an engineer (ENGINEERS on) to send. The flags are only ever set during the walk.
+-- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] bit 0
+-- with an engineer (ENGINEERS on) to send, bit 1 with an unmanned ranged engine of the attacking
+-- army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes them). The flags
+-- are only ever set during the walk.
 templates.collect = [[
   push ebx
   push esi
@@ -1752,19 +1754,26 @@ templates.collect = [[
   je .order
   cmp eax, 58
   je .tower
-  cmp eax, 59
-  je .take
   cmp eax, 39
-  je .take
+  je .ranged
   cmp eax, 40
-  je .take
+  je .ranged
   cmp eax, 41
-  je .take
+  je .ranged
   cmp eax, 77
-  je .take
+  je .ranged
   cmp eax, 30
   jne .next
   or dword [D + 0x138], ENGINEERS
+  jmp .take
+.ranged:
+  cmp byte [esi + 0x3FE], 3
+  jne .take
+  cmp word [esi + 0x42A], 0x15
+  je .take
+  cmp word [esi + 0x3B4], 0
+  jne .take
+  or dword [D + 0x138], 2
   jmp .take
 .tower:
   or dword [D + 0x134], TOWERS
@@ -1831,21 +1840,23 @@ templates.collectTents = [[
 
 -- aiCommandSiegeEngineTribes(player), at its end: lua gives the shields, towers and engineers
 -- their orders, then the game's epilogue. Lua runs only when there is something to order: a shield
--- or tower, or an engineer (for a siege tent or an engine to man).
+-- or tower, or an engineer and a siege tent or an unmanned engine.
 templates.commandEnd = [[
   pushad
   mov eax, [esp + 0x48]
   mov [D + 0x130], eax
   call COLLECT
   mov dword [TLIST], 0
-  cmp dword [D + 0x138], 0
-  je .tents
+  test dword [D + 0x138], 1
+  jz .tents
   call COLLECT_TENTS
 .tents:
   cmp dword [D + 0x134], 0
   jne .lua
-  cmp dword [D + 0x138], 0
-  je .done
+  cmp dword [TLIST], 0
+  jne .lua
+  cmp dword [D + 0x138], 3
+  jne .done
 .lua:
   call LUA
 .done:
