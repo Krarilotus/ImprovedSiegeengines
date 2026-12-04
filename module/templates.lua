@@ -1216,9 +1216,9 @@ templates.footprint = [[
   ret
 ]]
 
--- spacing (eax = x, edx = y): 1 when no building stands within two tiles of the tent's centre,
--- so a free tile stays between the tent's 3x3 and every other building, and no tent placed
--- later covers the tiles its engineers enter by.
+-- spacing (eax = x, edx = y): 1 when no siege tent (building types 80 to 84) stands within two
+-- tiles of the tent's centre, so a free tile stays between two tents' 3x3s and no tent placed
+-- later covers the tiles another's engineers enter by.
 templates.spacing = [[
   push ebx
   push ecx
@@ -1239,8 +1239,14 @@ templates.spacing = [[
   call TILEAT
   test eax, eax
   jl .next
-  cmp word [BIDS + eax*2], 0
-  jne .no
+  movzx eax, word [BIDS + eax*2]
+  test eax, eax
+  jz .next
+  imul eax, eax, 0x32C
+  movzx eax, word [BTYPE + eax]
+  sub eax, 80
+  cmp eax, 84 - 80
+  jbe .no
 .next:
   inc ecx
   jmp .ox
@@ -1297,19 +1303,20 @@ templates.safe = [[
 
 -- findAppropriateLocationForSiegeTent, a free 3x3 the search reached: esi = its tile. In a
 -- band the tile has to lie in it; otherwise the game's own test (the AI's distance layer equal
--- to `kind`). Either way it keeps its spacing. eax = 1 takes the tile.
+-- to `kind`). eax = 1 takes the tile.
 templates.tentLocation = [[
   cmp dword [D + 0x60], 0
   jne .band
+  mov eax, 1
   cmp dword [esp + 0x30], 0
-  je .spaced
+  je .out
   mov ebx, [esp + 0x34]
   imul ebx, ebx, 0x177BC
   mov ebx, [ebx + ATTACKED_PID]
   imul ebx, ebx, 0x13A10
   movzx ebx, byte [ebx + esi + LAYER]
   cmp ebx, [esp + 0x30]
-  je .spaced
+  je .out
   xor eax, eax
   jmp .out
 .band:
@@ -1332,21 +1339,22 @@ templates.tentLocation = [[
 .pop:
   pop edx
   pop ecx
-  test eax, eax
-  jz .out
-.spaced:
-  push ecx
-  push edx
+.out:
+  mov ebx, 1
+  jmp RESUME
+]]
+
+-- findAppropriateLocationForSiegeTent, a tile that passed every native test (the 3x3 is free and
+-- level): esi = its tile. A site next to another siege tent goes back to the search.
+templates.tentAdmitted = [[
   movzx edx, word [TILEY + esi*2]
   lea ecx, [edx + edx*2]
   mov eax, esi
   sub eax, [ROWS + ecx*4]
   call SPACING
-  pop edx
-  pop ecx
-.out:
-  mov ebx, 1
-  jmp RESUME
+  test eax, eax
+  jz REJECTED
+  jmp ADMITTED
 ]]
 
 ---------------------------------------------------------------------------------------

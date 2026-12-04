@@ -26,7 +26,7 @@
      is in reach. Tents for catapults, trebuchets and fire ballistas go where the engine can
      reach the castle: 0 to `variation` tiles short of its range from the castle's walls and
      towers, picked a bit differently for each tent. Every tent keeps a free tile to the next
-     building, so no tent stands on another's entrance.
+     siege tent, so no tent stands on another's entrance.
 
   3. Siege towers. A tower docks where the game would, else with its corner against a
      diagonal wall, else at the same wall up to three tiles along. The AI no longer waits for
@@ -108,6 +108,9 @@ local LOCATION_HOOK = { 0x15F, { 0x83, 0x7C, 0x24, 0x30, 0x00, 0x8B, 0xC3, 0x74,
 local LOCATION_HOOK_SIZE = 0x2F
 local LOCATION_ATTACKED = { 0x172, { 0x8B, 0x9B } }
 local LOCATION_LAYER = { 0x17E, { 0x0F, 0xB6, 0x9C, 0x33 } }
+-- ... and its jl that takes a tile once the 3x3 is free and level; past it the search goes on.
+local LOCATION_ADMIT = { 0x350, { 0x83, 0xFB, 0x08, 0x75, 0x0D, 0x2B, 0x7C, 0x24, 0x24, 0x83, 0xFF, 0x0C, 0x0F, 0x8C } }
+local LOCATION_ADMIT_JUMP = 0x35C
 
 -- useAITribe_0x12_toPlaceSiegeTentsAndAssignEngineers: siege engine unit types and the
 -- building type of each one's tent.
@@ -783,7 +786,8 @@ end
 local function buildingAt(index) return G.buildings + index * B.STRIDE end
 
 -- Send an engineer into a siege building the way the game's own order does: the entrance test
--- first (it moves a blocked entrance to a free side), then the way there, then the walk.
+-- first (it moves a blocked entrance to a free side), then the way there, then the walk. The
+-- tent order is written only once the game accepted the walk.
 local function sendEngineer(unit, building, player)
   local a, ba = unitAt(unit), buildingAt(building)
   if F.entrance(G.buildingsState, building, 1, s16(a + U.X), s16(a + U.Y)) == 0 then return false end
@@ -794,9 +798,9 @@ local function sendEngineer(unit, building, player)
   local entry = rd32(G.rows + 12 * ey) + ex
   local to, from = s16(G.area + 2 * entry), s16(G.area + 2 * rd32(a + U.TILE))
   if F.navigate(G.pathFinder, player, to, from, 0) == 0 then return false end
+  if F.setDestination(G.unitsState, unit, ex, ey, 0) == 0 then return false end
   wr16(a + U.TARGET, building)
   wr32(a + U.TARGET_UID, rd32(ba + B.UID))
-  F.setDestination(G.unitsState, unit, ex, ey, 0)
   wr16(a + U.ORDER_STATE, STATE_TO_TENT)
   wr16(a + U.DEPOSIT, 0)
   F.deselect(G.unitsState, unit)
@@ -1176,6 +1180,7 @@ local function enableTents()
   expectBytes(find + SPOT_FOUND[1], SPOT_FOUND[2], "the tent spot search")
   local location = scan(AOB_LOCATION, "the siege tent location search")
   expectBytes(location + LOCATION_HOOK[1], LOCATION_HOOK[2], "the siege tent location search")
+  expectBytes(location + LOCATION_ADMIT[1], LOCATION_ADMIT[2], "the siege tent location search")
   local engineers = scan(AOB_ENGINEERS, "the siege engine types")
 
   local dist = core.allocate(400 * 400 * 2, true)
@@ -1199,6 +1204,9 @@ local function enableTents()
 
   local spot = assemble(templates.tentSpot, v)
   local inLocation = assemble(templates.tentLocation, v)
+  local admitJump = location + LOCATION_ADMIT_JUMP
+  local admitted = assemble(templates.tentAdmitted, values({ SPACING = v.SPACING,
+    ADMITTED = admitJump + 6 + rd32(admitJump + 2), REJECTED = admitJump + 6 }))
   local function wrapper(at, args)
     local orig = assemble(templates.tentOrig, { RESUME = at + #TENT_PROLOGUE })
     return assemble(templates.tentWrapper, values({ PREPARE = v.PREPARE, ORIG = orig, ARGS = args }))
@@ -1209,6 +1217,7 @@ local function enableTents()
   patch(find + SPOT_HOOK[1], jumpCode(find + SPOT_HOOK[1], spot, SPOT_HOOK_SIZE), SPOT_HOOK_SIZE)
   patch(location + LOCATION_HOOK[1],
     jumpCode(location + LOCATION_HOOK[1], inLocation, LOCATION_HOOK_SIZE), LOCATION_HOOK_SIZE)
+  patch(admitJump, { 0x0F, 0x8C, core.itob(core.getRelativeAddress(admitJump, admitted, -6)) }, 6)
   patch(angle, jumpCode(angle, angleWrapper, 5), 5)
   patch(suitable, jumpCode(suitable, suitableWrapper, 5), 5)
 

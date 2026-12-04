@@ -113,6 +113,7 @@ def check(name, e):
     found = find + off + 6 + e.i32(find + off + 2)
     location = scan('AOB_LOCATION')
     expect(location + SITE['LOCATION_HOOK'][0], SITE['LOCATION_HOOK'][1], 'LOCATION_HOOK')
+    expect(location + SITE['LOCATION_ADMIT'][0], SITE['LOCATION_ADMIT'][1], 'LOCATION_ADMIT')
     operand(location, 'LOCATION_ATTACKED'); operand(location, 'LOCATION_LAYER')
     eng = scan('AOB_ENGINEERS')
     ut, bt = operand(eng, 'ENGINEERS_UNIT_TYPES'), operand(eng, 'ENGINEERS_TENT_TYPES')
