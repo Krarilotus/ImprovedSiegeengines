@@ -25,7 +25,8 @@
      once its troop is gone, nothing stands on it and no enemy that could hit an engine there
      is in reach. Tents for catapults, trebuchets and fire ballistas go where the engine can
      reach the castle: 0 to `variation` tiles short of its range from the castle's walls and
-     towers, picked a bit differently for each tent.
+     towers, picked a bit differently for each tent. Every tent keeps a free tile to the next
+     building, so no tent stands on another's entrance.
 
   3. Siege towers. A tower docks where the game would, else with its corner against a
      diagonal wall, else at the same wall up to three tiles along. The AI no longer waits for
@@ -1194,6 +1195,7 @@ local function enableTents()
   v.PREPARE = assemble(templates.prepareTent, v)
   v.FOOTPRINT = assemble(templates.footprint, v)
   v.SAFE = assemble(templates.safe, v)
+  v.SPACING = assemble(templates.spacing, v)
 
   local spot = assemble(templates.tentSpot, v)
   local inLocation = assemble(templates.tentLocation, v)

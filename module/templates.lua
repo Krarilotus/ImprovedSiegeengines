@@ -1093,17 +1093,6 @@ templates.tentOrig = [[
 -- game's "never used" test (three == 0 and tribeID == 0). FOUND is the game's je after it:
 -- ZF set takes the spot through that branch, wherever another module points it.
 templates.tentSpot = [[
-  cmp dword [D + 0x04], 0
-  jne .mine
-  cmp dword [D + 0x60], 0
-  jne .mine
-  mov ecx, eax
-  shl ecx, 5
-  cmp dword [ecx + THREE], 0
-  jne CONTINUE
-  cmp dword [ecx + TID], 0
-  jmp FOUND
-.mine:
   push eax
   push ebx
   push edx
@@ -1141,7 +1130,7 @@ templates.tentSpot = [[
   jz .reject
 .band:
   cmp dword [D + 0x60], 0
-  je .accept
+  je .spaced
   mov eax, [esi + TID - 0x10]
   mov edx, [esi + TID - 0x0C]
   cmp eax, 400
@@ -1155,6 +1144,12 @@ templates.tentSpot = [[
   jl .reject
   cmp eax, [D + 0x68]
   jg .reject
+.spaced:
+  mov eax, [esi + TID - 0x10]
+  mov edx, [esi + TID - 0x0C]
+  call SPACING
+  test eax, eax
+  jz .reject
 .accept:
   pop esi
   pop edx
@@ -1221,6 +1216,50 @@ templates.footprint = [[
   ret
 ]]
 
+-- spacing (eax = x, edx = y): 1 when no building stands within two tiles of the tent's centre,
+-- so a free tile stays between the tent's 3x3 and every other building, and no tent placed
+-- later covers the tiles its engineers enter by.
+templates.spacing = [[
+  push ebx
+  push ecx
+  push esi
+  push edi
+  mov esi, eax
+  mov edi, edx
+  mov ebx, -2
+.oy:
+  cmp ebx, 2
+  jg .yes
+  mov ecx, -2
+.ox:
+  cmp ecx, 2
+  jg .noy
+  lea eax, [esi + ecx]
+  lea edx, [edi + ebx]
+  call TILEAT
+  test eax, eax
+  jl .next
+  cmp word [BIDS + eax*2], 0
+  jne .no
+.next:
+  inc ecx
+  jmp .ox
+.noy:
+  inc ebx
+  jmp .oy
+.yes:
+  mov eax, 1
+  jmp .out
+.no:
+  xor eax, eax
+.out:
+  pop edi
+  pop esi
+  pop ecx
+  pop ebx
+  ret
+]]
+
 templates.safe = [[
   push ebx
   push ecx
@@ -1258,20 +1297,19 @@ templates.safe = [[
 
 -- findAppropriateLocationForSiegeTent, a free 3x3 the search reached: esi = its tile. In a
 -- band the tile has to lie in it; otherwise the game's own test (the AI's distance layer equal
--- to `kind`). eax = 1 takes the tile.
+-- to `kind`). Either way it keeps its spacing. eax = 1 takes the tile.
 templates.tentLocation = [[
   cmp dword [D + 0x60], 0
   jne .band
-  mov eax, 1
   cmp dword [esp + 0x30], 0
-  je .out
+  je .spaced
   mov ebx, [esp + 0x34]
   imul ebx, ebx, 0x177BC
   mov ebx, [ebx + ATTACKED_PID]
   imul ebx, ebx, 0x13A10
   movzx ebx, byte [ebx + esi + LAYER]
   cmp ebx, [esp + 0x30]
-  je .out
+  je .spaced
   xor eax, eax
   jmp .out
 .band:
@@ -1292,6 +1330,18 @@ templates.tentLocation = [[
   jg .pop
   mov eax, 1
 .pop:
+  pop edx
+  pop ecx
+  test eax, eax
+  jz .out
+.spaced:
+  push ecx
+  push edx
+  movzx edx, word [TILEY + esi*2]
+  lea ecx, [edx + edx*2]
+  mov eax, esi
+  sub eax, [ROWS + ecx*4]
+  call SPACING
   pop edx
   pop ecx
 .out:
