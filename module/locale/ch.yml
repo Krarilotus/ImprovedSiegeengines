@@ -22,8 +22,8 @@ oil_spread_details: 倒出的滚油会将火焰蔓延到周围地面。
 shields_enabled: AI 移动盾牌随己方部队行动
 shields_enabled_details: AI 移动盾牌会跟随友军并提供掩护。
 tags.behavior: 行为
-tents_engineers: 让工程师进入各自的攻城帐篷
-tents_engineers_details: 指派的 AI 工程师能够顺利到达并进入攻城帐篷。
+tents_engineers: 让工程师进入帐篷并操作器械
+tents_engineers_details: 指派的 AI 工程师会到达并进入攻城帐篷，空闲工程师会操作建成时人手不足的器械。
 tents_free: 复用已清空的攻城帐篷点位
 tents_free_details: AI 可在已清理出的可用点位上建造新的攻城帐篷。
 tents_group: AI 攻城帐篷

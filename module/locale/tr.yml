@@ -22,8 +22,8 @@ oil_spread_details: Dökülen yağ ateşi yakındaki zemine yayar.
 shields_enabled: Yapay zekâ kalkanları kendi birlikleriyle kalır
 shields_enabled_details: Yapay zekâ kalkanları dost birlikleri korumak için onları izler.
 tags.behavior: Davranış
-tents_engineers: Mühendislerin çadırlarına girmesini sağla
-tents_engineers_details: Atanan yapay zekâ mühendisleri kuşatma çadırlarına ulaşıp girebilir.
+tents_engineers: Mühendislerin çadırlara girip araçları kullanmasını sağla
+tents_engineers_details: Atanan yapay zekâ mühendisleri kuşatma çadırlarına ulaşıp girer; boştaki mühendisler eksik mürettebatla kurulan araçları kullanır.
 tents_free: Boşalan kuşatma çadırı yerlerini yeniden kullan
 tents_free_details: Yapay zekâ temizlediği uygun yerlere yeni kuşatma çadırları kurabilir.
 tents_group: Yapay zekâ kuşatma çadırları
