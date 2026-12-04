@@ -1729,8 +1729,8 @@ templates.towerFind = [[
 -- The player's ([D+0x130]) shields, siege towers, ranged engines and engineers, for lua: LIST =
 -- count, then that many unit indices (at most 1023). The unit array is too long for lua to walk.
 -- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] bit 0
--- with an engineer (ENGINEERS on) to send, bit 1 with an unmanned ranged engine of the attacking
--- army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes them). The flags
+-- with an engineer (ENGINEERS on) to send, bit 1 with an unmanned tower or ranged engine of the
+-- attacking army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes them). The flags
 -- are only ever set during the walk.
 templates.collect = [[
   push ebx
@@ -1766,6 +1766,8 @@ templates.collect = [[
   jne .next
   or dword [D + 0x138], ENGINEERS
   jmp .take
+.tower:
+  or dword [D + 0x134], TOWERS
 .ranged:
   cmp byte [esi + 0x3FE], 3
   jne .take
@@ -1774,9 +1776,6 @@ templates.collect = [[
   cmp word [esi + 0x3B4], 0
   jne .take
   or dword [D + 0x138], 2
-  jmp .take
-.tower:
-  or dword [D + 0x134], TOWERS
   jmp .take
 .order:
   or dword [D + 0x134], SHIELDS
