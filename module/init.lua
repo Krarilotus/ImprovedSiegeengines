@@ -157,6 +157,20 @@ local INSTRUCTION_ENTRANCE = 0x1D1F        -- call resolveBuildingEntryAccessibi
 local INSTRUCTION_DESELECT = 0x1DC5        -- call deselectUnit
 local INSTRUCTION_UNSELECT = 0x1DDA        -- call clearOrDeselectUnitFromSelection
 
+-- Engineers for siege tents and engines. IDLE: the states the game's crew of idle engineers takes
+-- (assignRequiredIdleEngineersToNewTribe), and 0. An engineer the order to man an engine (MAN)
+-- sent walks in state TO_ENGINE with that engine in U.MAN_ENGINE. That crew code's calls create a
+-- troop and add an engineer to it; the order to man an engine asks the engine's free seats.
+local CREWING = {
+  IDLE = { [0] = true, [1] = true, [2] = true, [0x69] = true },
+  TO_ENGINE = 0x65,
+  MAN = 0x10,
+  AOB_ENGINEER_CREW = "8B 44 24 04 55 57 50 B9 ? ? ? ? E8 ? ? ? ? BF 01 00 00 00 39 3D ? ? ? ? 8B E8 0F 8E",
+  CREW_CREATE = 0x0C,                    -- call createTribeForPlayer
+  CREW_ADD = 0xB1,                       -- call addUnitToTribe
+  INSTRUCTION_SEATS = 0x1E36,            -- call the engine's free seats
+}
+
 -- UpdateEngineer: how many engineers a siege building needs.
 local AOB_UPDATE_ENGINEER = "51 8B 0D ? ? ? ? 8B C1 69 C0 90 04 00 00 83 3D ? ? ? ? 00"
 local ENGINEER_REQUIRED = 0x10FD           -- call getRequiredEngineerCountForSiegeBuilding
@@ -264,7 +278,7 @@ local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98,
   X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
   TILE = 0xD4, DYING = 0x2A0, ORDER_STATE = 0x2C0, TRIBE = 0x2D8, TARGET = 0x336,
   TARGETING = 0x39C, WALL_TILE = 0x3A8, DOCK_TILE = 0x3B8, SIEGE_BYTE = 0x3FE, WALL_X = 0x3E8,
-  WALL_Y = 0x3EA, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
+  MAN_ENGINE = 0x39E, WALL_Y = 0x3EA, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
 local P = { STRIDE = 0x39F4, HAS_KEEP = 0x94, KEEP_TILE = 0x1E0, LORD = 0x21F8, LORD_UID = 0x21FC,
   AI_TYPE = 0x2300, ATTACKED = 0x2BD8,
   TRIBE_IDS = 0x310C, TRIBE_UIDS = 0x329C }
@@ -291,7 +305,7 @@ local TOWER_RADIUS = 100
 local TOWER_TESTS = 32
 local WIDE_STRIDE = 0x177BC
 
-local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
+local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, RAM = 59, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
 local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
 local UNIT_TYPES = 80
 
@@ -321,7 +335,7 @@ local MELEE_THREATS = { 24, 25, 26, 27, 28, 37, 55, 71, 73, 75 }
 local FORTIFICATIONS = { 45, 46, 47, 48, 49, 60, 61, 74, 75, 76, 77, 78 }
 
 local ORDER_WALL, STATE_TO_WALL, STATE_DOCKING = 0x17, 0x65, 8
-local STATE_IDLE, STATE_TO_TENT = 0, 8
+local STATE_TO_TENT = 8
 local ENGINEER_RADIUS = 60       -- idle engineers this close to a tent may be sent into it
 local STUCK_ROUNDS = 3           -- AI rounds an engineer may stand still on its way to a tent
 local KIND_TOWER_WALLS = 0x414
@@ -557,7 +571,7 @@ local function attackEngine(index, player)
 end
 
 local function siegeUnits(player)
-  local found = { shields = {}, towers = {}, engines = {}, engineers = {},
+  local found = { shields = {}, towers = {}, rams = {}, engines = {}, engineers = {},
     skipped = { notTent = 0, camp = 0, noTroop = 0, homeEngines = 0 } }
   for i = 1, math.min(rd32(G.list), 1023) do
     local index = rd32(G.list + 4 * i)
@@ -580,7 +594,7 @@ local function siegeUnits(player)
     elseif s16(a + U.TRIBE) <= 0 then
       found.skipped.noTroop = found.skipped.noTroop + 1
     else
-      local list = kind == UT.SHIELD and found.shields or found.towers
+      local list = kind == UT.SHIELD and found.shields or kind == UT.RAM and found.rams or found.towers
       list[#list + 1] = index
     end
   end
@@ -850,7 +864,7 @@ local function commandEngineers(player, units)
               onTheWay[engineer] = seen
             end
             if seen.rounds >= STUCK_ROUNDS then mine[#mine + 1] = engineer else need = need - 1 end
-          elseif state == STATE_IDLE then
+          elseif CREWING.IDLE[state] and (ours or state == 0) then
             if ours then
               mine[#mine + 1] = engineer
             elseif s16(a + U.TRIBE) ~= reserved then
@@ -875,13 +889,71 @@ local function commandEngineers(player, units)
   end
 end
 
+-- A tent finished short of its crew spawns its engine unmanned and sends its worker out; the
+-- engineers still on their way find no tent (0x41F524). The game mans its harassment engines with
+-- a troop of idle engineers and the order to man an engine, which sends no more than the engine's
+-- free seats (0x4D2314). Each round the attacking army's engines, rams and towers get the same
+-- from the nearest idle attack engineers, less those already on their way to that engine. The
+-- troop is only for the order: its engineers leave it again, as the game's tent crews walk.
+local function crewEngines(player, units)
+  local reserved = slotTribe(player, SLOT_ENGINEERS)
+  local free, coming = {}, {}
+  for _, engineer in ipairs(units.engineers) do
+    local a = unitAt(engineer)
+    local state, tribe = u16(a + U.ORDER_STATE), s16(a + U.TRIBE)
+    if state == CREWING.TO_ENGINE and u16(a + U.TARGETING) == CREWING.MAN then
+      local engine = s16(a + U.MAN_ENGINE)
+      coming[engine] = (coming[engine] or 0) + 1
+    elseif CREWING.IDLE[state] and s16(a + U.BEHAVIOUR) == 10 and (tribe == 0 or tribe == reserved) then
+      free[#free + 1] = engineer
+    end
+  end
+  for _, list in ipairs({ units.engines, units.rams, units.towers }) do
+    for _, engine in ipairs(list) do
+      if #free == 0 then return end
+      local need = unitAlive(engine) and F.seats(G.unitsState, engine) - (coming[engine] or 0) or 0
+      if need > 0 then
+        local e = unitAt(engine)
+        local ex, ey = s16(e + U.X), s16(e + U.Y)
+        local near = {}
+        for i, engineer in ipairs(free) do
+          local a = unitAt(engineer)
+          near[i] = { engineer, (s16(a + U.X) - ex) ^ 2 + (s16(a + U.Y) - ey) ^ 2 }
+        end
+        table.sort(near, function(p, q) return p[2] < q[2] end)
+        local troop = F.createTribe(G.tribes, player)
+        if troop <= 0 then return end
+        local crew = math.min(need, #near)
+        free = {}
+        for i, entry in ipairs(near) do
+          if i <= crew then
+            local tribe = s16(unitAt(entry[1]) + U.TRIBE)
+            if tribe > 0 then F.leaveTribe(G.tribes, entry[1], tribe) end
+            F.addToTribe(G.tribes, entry[1], troop)
+          else
+            free[#free + 1] = entry[1]
+          end
+        end
+        F.instruct(G.tribes, troop, CREWING.MAN, engine, rd32(e + U.UID), 0)
+        for i = 1, crew do
+          if s16(unitAt(near[i][1]) + U.TRIBE) == troop then F.leaveTribe(G.tribes, near[i][1], troop) end
+        end
+        diag("player %d: %d engineers sent to man engine %d", player, crew, engine)
+      end
+    end
+  end
+end
+
 local lastSummary = {}    -- player -> the round summary last written to the log
 
 local function onSiegeCommand()
   local player = rd32(G.data + 0x130)
   if player < 1 or player > 8 then return end
   local units = siegeUnits(player)
-  if O.engineers then commandEngineers(player, units) end
+  if O.engineers then
+    commandEngineers(player, units)
+    crewEngines(player, units)
+  end
   if O.shields then commandShields(player, units) end
   if O.towerOrders then commandTowers(player, units) end
   if O.log then
@@ -1448,6 +1520,11 @@ local function enableCommands()
       F.entrance = core.exposeCode(callTarget(order + INSTRUCTION_ENTRANCE, "the entrance test"), 5, 1)
       F.deselect = core.exposeCode(callTarget(order + INSTRUCTION_DESELECT, "deselectUnit"), 2, 1)
       F.unselect = core.exposeCode(callTarget(order + INSTRUCTION_UNSELECT, "the selection"), 4, 1)
+      F.instruct = core.exposeCode(order, 6, 1)
+      F.seats = core.exposeCode(callTarget(order + CREWING.INSTRUCTION_SEATS, "the free engine seats"), 2, 1)
+      local crew = scan(CREWING.AOB_ENGINEER_CREW, "the idle engineer crew")
+      F.createTribe = core.exposeCode(callTarget(crew + CREWING.CREW_CREATE, "createTribeForPlayer"), 2, 1)
+      F.addToTribe = core.exposeCode(callTarget(crew + CREWING.CREW_ADD, "addUnitToTribe"), 3, 1)
       local engineer = scan(AOB_UPDATE_ENGINEER, "the engineer update")
       F.required = core.exposeCode(callTarget(engineer + ENGINEER_REQUIRED, "the engineer count"), 2, 1)
       local search = freeTileSearch()

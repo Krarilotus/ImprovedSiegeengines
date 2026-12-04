@@ -1726,7 +1726,7 @@ templates.towerFind = [[
 -- 4. Shields and siege towers in the AI's command round
 ---------------------------------------------------------------------------------------
 
--- The player's ([D+0x130]) shields, siege towers, ranged engines and engineers, for lua: LIST =
+-- The player's ([D+0x130]) shields, siege towers, rams, ranged engines and engineers, for lua: LIST =
 -- count, then that many unit indices (at most 1023). The unit array is too long for lua to walk.
 -- [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138] = 1
 -- with an engineer (ENGINEERS on) to send. The flags are only ever set during the walk.
@@ -1752,6 +1752,8 @@ templates.collect = [[
   je .order
   cmp eax, 58
   je .tower
+  cmp eax, 59
+  je .take
   cmp eax, 39
   je .take
   cmp eax, 40
@@ -1829,7 +1831,7 @@ templates.collectTents = [[
 
 -- aiCommandSiegeEngineTribes(player), at its end: lua gives the shields, towers and engineers
 -- their orders, then the game's epilogue. Lua runs only when there is something to order: a shield
--- or tower, or an engineer and a siege tent.
+-- or tower, or an engineer (for a siege tent or an engine to man).
 templates.commandEnd = [[
   pushad
   mov eax, [esp + 0x48]
@@ -1842,7 +1844,7 @@ templates.commandEnd = [[
 .tents:
   cmp dword [D + 0x134], 0
   jne .lua
-  cmp dword [TLIST], 0
+  cmp dword [D + 0x138], 0
   je .done
 .lua:
   call LUA
