@@ -295,6 +295,7 @@ local UNIT_TYPES = 80
 
 -- Troop slots in the AI's attack troop list (aiTribeIDs).
 local SLOT_DIGGERS = { 0x11 }
+local SLOT_ENGINEERS = 0x12
 local SLOT_BACKUP = { 0xBA, 0xBB, 0xBC }
 local SLOT_PATROL = { 0x0F, 0x10 }
 local SLOT_SIEGEDEF = { 0xBE, 0xBF }
@@ -810,9 +811,12 @@ end
 
 local onTheWay = {}      -- engineer -> { x, y, rounds } while it walks to a tent
 
+-- The attack engineer troop stays with the game's assault batch: the batch crews its tents from
+-- that troop and counts its members as free engineers.
 local function commandEngineers(player, units)
   local count = math.min(rd32(G.tlist), 255)
   if count == 0 or #units.engineers == 0 then return end
+  local reserved = slotTribe(player, SLOT_ENGINEERS)
   local taken = {}
   for i = 1, count do
     local building = rd32(G.tlist + 4 * i)
@@ -844,7 +848,7 @@ local function commandEngineers(player, units)
           elseif state == STATE_IDLE then
             if ours then
               mine[#mine + 1] = engineer
-            else
+            elseif s16(a + U.TRIBE) ~= reserved then
               local d = (x - bx) * (x - bx) + (y - by) * (y - by)
               if d <= ENGINEER_RADIUS * ENGINEER_RADIUS then idle[#idle + 1] = { engineer, d } end
             end
