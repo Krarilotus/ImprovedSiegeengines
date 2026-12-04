@@ -1216,7 +1216,7 @@ templates.footprint = [[
   ret
 ]]
 
--- spacing (eax = x, edx = y): 1 when no siege tent (building types 80 to 84) stands within two
+-- spacing (eax = x, edx = y): 1 when no siege tent (building types 54, 80 to 84) stands within two
 -- tiles of the tent's centre, so a free tile stays between two tents' 3x3s and no tent placed
 -- later covers the tiles another's engineers enter by.
 templates.spacing = [[
@@ -1244,6 +1244,8 @@ templates.spacing = [[
   jz .next
   imul eax, eax, 0x32C
   movzx eax, word [BTYPE + eax]
+  cmp eax, 54
+  je .no
   sub eax, 80
   cmp eax, 84 - 80
   jbe .no
