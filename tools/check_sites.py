@@ -97,6 +97,7 @@ def check(name, e):
     cone = scan('AOB_CONE')
     btype, bowner, health = operand(cone, 'CONE_TYPE'), operand(cone, 'CONE_OWNER'), operand(cone, 'CONE_HEALTH')
     need(bowner - btype == 4, name + ' building layout')
+    need(operand(harass, 'HARASS_BUILDING') == btype - 0xD2 + 0xD8, name + ' building target uid')
     rng = operand(scan('AOB_XBOW_RANGE'), 'XBOW_RANGE') - 7 * 4
     ranges = [e.i32(rng + 4 * i) for i in (1, 2, 3, 0x25)]
     tents = scan('AOB_TENTS')

@@ -106,8 +106,12 @@ templates.clearAt = [[
 -- harassBuildingsWithSiegeAI, where the game is about to start its own direction-by-direction
 -- search: esi = the unit (UnitsState relative), ebp = its owner, ecx = the projectile kind
 -- (2 catapult, 3 trebuchet; the unit type is ecx + 37). A target found here is shot the game's
--- own way (SHOOT), with the engine turned to face it first, as the game's own search does when
--- it finds one. An engine the walking check stopped this tick takes the target that check found.
+-- own way, with the engine turned to face it first, as the game's own search does when it finds
+-- one: a wall tile through the tile shot (SHOOT), a building through the function's own
+-- building-target aim (AIM_BUILDING: the building's centre at its base height, as for an
+-- attack-building order), with the building's id and uid at +0x94A/+0x9B4 and the tile kept at
+-- +0x9D0 as the tile shot keeps it; the targeting type stays the game's, so the next shot searches
+-- again. An engine the walking check stopped this tick takes the target that check found.
 -- With the log on, an engine's pick goes to lua (PICKLOG) only when its target tile changed
 -- (PICKED: the last tile per unit, PICKS units).
 templates.catapultHook = [[
@@ -181,6 +185,20 @@ templates.catapultHook = [[
   mov [esi + 0x668], ax
   mov byte [esi + 0xA23], 0
   mov word [esi + 0x958], 0
+  mov ecx, [D + 0x3C]
+  test dword [FLAGS + ecx*4], 0x100
+  jnz .tile
+  movsx eax, word [BIDS + ecx*2]
+  test eax, eax
+  jle .tile
+  mov [esi + 0x94A], ax
+  imul eax, eax, 0x32C
+  mov eax, [BUIDS + eax]
+  mov [esi + 0x9B4], eax
+  mov [esi + 0x9D0], ecx
+  popad
+  jmp AIM_BUILDING
+.tile:
   popad
   jmp SHOOT
 .none:
@@ -668,6 +686,12 @@ templates.threats = [[
   movsx eax, word [esi + 0x8E]
   cmp eax, 79
   ja .next
+  ; a tower ballista (61) shoots only with its crew of two (UpdateBallista)
+  cmp eax, 61
+  jne .reach
+  cmp word [esi + 0x3B4], 2
+  jne .next
+.reach:
   mov eax, [TK + eax*4]
   test eax, eax
   jz .next
@@ -917,8 +941,9 @@ templates.distanceMap = [[
   ret
 ]]
 
--- prepareTent(tribe, buildingType), stdcall: builds the threat list when spots are freed, and,
--- for a ranged engine's tent, the band of distances from the castle its tent should stand at.
+-- prepareTent(tribe, buildingType), stdcall: builds the threat list when spots are freed or
+-- tents go by range, and, for a ranged engine's tent, the band of distances from the castle its
+-- tent should stand at.
 templates.prepareTent = [[
   push ebx
   push esi
@@ -937,8 +962,9 @@ templates.prepareTent = [[
   cmp esi, 8
   jg .out
   mov [D + 0x6C], esi
-  cmp dword [D + 0x04], 0
-  je .range
+  mov eax, [D + 0x04]
+  or eax, [D + 0x08]
+  jz .range
   mov eax, [TICKS]
   cmp eax, [D + 0x7C]
   jne .build
@@ -1044,9 +1070,10 @@ templates.prepareTent = [[
 ]]
 
 -- placeSiegeTentAtAttackAngle(tribe, type) and placeSiegeTentOrTunnelAtSuitableLocation(tribe,
--- type, kind, x), thiscall: try the narrow band, then the wide one, then the game's own way with
--- the free tile between tents, then without it ([D+0x144] = 1). ARGS is the argument count, ORIG
--- the game's function with its first five bytes replayed.
+-- type, kind, x), thiscall: try the narrow band, then the wide one, the first time only at sites
+-- no threat in the list can reach ([D+0x148] = 1, skipped with an empty list); then the game's
+-- own way with the free tile between tents, then without it ([D+0x144] = 1). ARGS is the argument
+-- count, ORIG the game's function with its first five bytes replayed.
 templates.tentWrapper = [[
   mov [D + 0x88], ecx
   push dword [esp + 8]
@@ -1054,6 +1081,11 @@ templates.tentWrapper = [[
   call PREPARE
   cmp dword [D + 0x60], 0
   je .native
+  xor eax, eax
+  cmp dword [D + 0x84], 0
+  setne al
+  mov [D + 0x148], eax
+.bands:
   call .try
   test eax, eax
   jnz .done
@@ -1064,6 +1096,15 @@ templates.tentWrapper = [[
   call .try
   test eax, eax
   jnz .done
+  cmp dword [D + 0x148], 0
+  je .banded
+  mov dword [D + 0x148], 0
+  mov eax, [D + 0x8C]
+  mov [D + 0x64], eax
+  mov eax, [D + 0x90]
+  mov [D + 0x68], eax
+  jmp .bands
+.banded:
   mov dword [D + 0x60], 0
 .native:
   call .try
@@ -1074,6 +1115,7 @@ templates.tentWrapper = [[
 .done:
   mov dword [D + 0x60], 0
   mov dword [D + 0x144], 0
+  mov dword [D + 0x148], 0
   ret ARGS*4
 .try:
   mov ecx, [D + 0x88]
@@ -1148,6 +1190,13 @@ templates.tentSpot = [[
   jl .reject
   cmp eax, [D + 0x68]
   jg .reject
+  cmp dword [D + 0x148], 0
+  je .spaced
+  mov eax, [esi + TID - 0x10]
+  mov edx, [esi + TID - 0x0C]
+  call SAFE
+  test eax, eax
+  jz .reject
 .spaced:
   cmp dword [D + 0x144], 0
   jne .accept
@@ -1310,8 +1359,8 @@ templates.safe = [[
 ]]
 
 -- findAppropriateLocationForSiegeTent, a free 3x3 the search reached: esi = its tile. In a
--- band the tile has to lie in it; otherwise the game's own test (the AI's distance layer equal
--- to `kind`). eax = 1 takes the tile.
+-- band the tile has to lie in it, and with [D+0x148] be safe; otherwise the game's own test (the
+-- AI's distance layer equal to `kind`). eax = 1 takes the tile.
 templates.tentLocation = [[
   cmp dword [D + 0x60], 0
   jne .band
@@ -1335,15 +1384,23 @@ templates.tentLocation = [[
   mov ecx, [ROWS + ecx*4]
   neg ecx
   add ecx, esi
+  push edx
   imul edx, edx, 400
   add edx, ecx
-  movzx ecx, word [DIST + edx*2]
-  xor eax, eax
-  cmp ecx, [D + 0x64]
-  jl .pop
-  cmp ecx, [D + 0x68]
-  jg .pop
+  movzx eax, word [DIST + edx*2]
+  pop edx
+  cmp eax, [D + 0x64]
+  jl .outside
+  cmp eax, [D + 0x68]
+  jg .outside
   mov eax, 1
+  cmp dword [D + 0x148], 0
+  je .pop
+  mov eax, ecx
+  call SAFE
+  jmp .pop
+.outside:
+  xor eax, eax
 .pop:
   pop edx
   pop ecx

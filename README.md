@@ -14,6 +14,8 @@ way round, as far as it can throw, for the nearest enemy wall, tower or gatehous
 it from where it stands. Civilian buildings are only shot at once no fortification is in reach. It only rolls closer when nothing
 at all is in reach. (The game's own search looks one direction at a time and ignores walls
 that have been shot down a bit, which is why catapults used to drive right up to the wall.)
+A tower, gatehouse or other building is aimed at the way an attack-building order aims: at its
+centre and at the height it stands on, so a tower on a hill is not shot at the slope below it.
 
 **Siege engines stop to shoot on the way.** The game only looks for a target while a siege engine
 stands still, so AI catapults and fire ballistas on a raid, marching with the army or creeping
@@ -50,6 +52,8 @@ far away in long games.
 **Tents for ranged engines go by range.** Catapult, trebuchet and fire ballista tents go where
 the engine can reach the castle: measured from the enemy's walls, towers and gatehouses, 0 to 10
 tiles (a setting) short of the engine's range, so it can hit things further inside too.
+Sites no enemy troop or manned tower ballista can reach come first; with none in range, the
+tent goes where it would go without them.
 
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
