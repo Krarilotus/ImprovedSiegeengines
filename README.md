@@ -60,6 +60,10 @@ the idle attack engineers nearest to it, late arrivals included, once they make 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
 
+**Siege towers wait for their crew.** In the unmodified game a tower without its full engineer crew
+still moves when it is ordered to. With this bug fix it waits for its engineers, whoever gave the
+order, and an AI tower takes passengers only once its crew is complete.
+
 **AI siege towers find their own wall.** An idle AI tower goes to the nearest enemy wall it can
 dock at (within 100 tiles). When there is none, or the way there gets it nowhere, it walks with
 the army like a big shield until there is - with

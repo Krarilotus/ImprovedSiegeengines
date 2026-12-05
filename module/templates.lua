@@ -1730,6 +1730,19 @@ templates.towerFind = [[
   ret
 ]]
 
+-- UpdateSiegeTower, its order state in ax: a tower on its way (0x65 or 1) without its full crew
+-- goes to the game's crew test of an idle tower, which leaves it waiting.
+templates.towerCrew = [[
+  cmp ax, 0x65
+  je .moving
+  cmp ax, 1
+  jne NEXT
+.moving:
+  cmp word [CREW + esi], NEEDED
+  jne CREWTEST
+  jmp MOVE
+]]
+
 ---------------------------------------------------------------------------------------
 -- 4. Shields and siege towers in the AI's command round
 ---------------------------------------------------------------------------------------

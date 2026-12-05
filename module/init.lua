@@ -31,15 +31,19 @@
 
   3. Siege towers. A tower docks where the game would, else with its corner against a
      diagonal wall, else at the same wall up to three tiles along. The AI no longer waits for
-     its own list of "good walls": an idle tower with its full crew looks for the nearest enemy
-     wall it can dock at, and when there is none it walks with the army's patrol troops (or the
-     main army) like a big shield until there is.
+     its own list of "good walls": an idle tower looks for the nearest enemy wall it can dock at,
+     and when there is none it walks with the army's patrol troops (or the main army) like a big
+     shield until there is.
+     With `crew`, a siege tower without its full crew does not move, whoever ordered it: it waits
+     for its engineers, as the game's own idle tower does, gets no orders from the module and
+     an AI tower takes no passengers until then.
 
   4. Portable shields walk with the AI's own troops only: the moat fillers first, then the
      ranged siege engines, then the backup troops - never the main army, never a deer. More
      shields than places are spread evenly; with nobody to walk with they wait.
 
-  Only the AI's siege engines are changed, except the docking in 3, which every tower uses.
+  Only the AI's siege engines are changed, except the docking and the crew in 3, which every
+  tower uses.
 
   5. Siege tower passengers (riders.lua): foot soldiers ride on top of a siege tower, up to 9,
      shooting from there while it rolls; AI towers take on their own ranged troops close by.
@@ -53,7 +57,7 @@ local DEFAULTS = {
   catapults = { enabled = false, on_the_way = false, other_enemies = false, scatter = 100,
     drop_destroyed = false },
   tents = { free = false, range = false, variation = 10, engineers = false },
-  towers = { dock = false, orders = false, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false },
+  towers = { dock = false, orders = false, crew = false, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false },
   shields = { enabled = false },
   oil = { aim = false, spread = false, amount = 41, damage = false },
   diagnostics = { log = false },
@@ -179,6 +183,9 @@ local CREWING = {
   AOB_TOWER_CREW = "66 8B 86 ? ? ? ? 66 2D ? 00 66 F7 D8 5F 1B C0 83 E0 ? 66 89 86",
   TOWER_CREW = { 0x00, { 0x66, 0x8B, 0x86 } },    -- mov ax, [esi + crew]
   TOWER_CREW_NEEDED = 0x09,                       -- sub ax, the required count
+  -- ... and its order state dispatch: the two states of a tower on its way (0x65 to a wall, 1).
+  AOB_TOWER_MOVE = "66 3D 65 00 0F 84 ? ? ? ? 66 3D 01 00 0F 84 ? ? ? ? 66 3D 08 00 0F 85",
+  TOWER_MOVE_SIZE = 0x14,
 }
 
 -- UpdateEngineer: how many engineers a siege building needs.
@@ -770,7 +777,7 @@ local function commandTowers(player, units)
     if u16(a + U.CREW) == 0 and u16(a + U.ORDER_STATE) == CREWING.WAITING then
       busy, towerMode[tower] = true, nil
     end
-    if not busy and unitAlive(tower) and u16(a + U.CREW) == G.towerCrewNeeded then
+    if not busy and unitAlive(tower) and (not O.towerCrew or u16(a + U.CREW) == G.towerCrewNeeded) then
       -- given a wall from the AI's list last round and still not on its way: the list fails it
       if towerMode[tower] == "list" then listFailed[tower] = true end
       local tribe = s16(a + U.TRIBE)
@@ -1576,11 +1583,6 @@ local function enableCommands()
       bind.readTroopOrders(command)
       bind.readDestination()
       F.assign = core.exposeCode(callTarget(command + CMD_ASSIGN[1], "the troop target order"), 3, 1)
-      local crew = scan(CREWING.AOB_TOWER_CREW, "the siege tower's crew")
-      if operand(crew, CREWING.TOWER_CREW, "the siege tower's crew") ~= G.units + U.CREW then
-        error("the unit layout could not be verified", 0)
-      end
-      G.towerCrewNeeded = u16(crew + CREWING.TOWER_CREW_NEEDED)
       G.wide = operand(command, CMD_WIDE, "the AI's tower walls")
       bind.readWalls()
       bind.readTeams()
@@ -1663,6 +1665,7 @@ return {
     O.variation = number(config, "tents", "variation", 0, 30)
     O.dock = setting(config, "towers", "dock")
     O.towerOrders = setting(config, "towers", "orders")
+    O.towerCrew = setting(config, "towers", "crew")
     O.passengers = setting(config, "towers", "passengers")
     O.aiPassengers = setting(config, "towers", "ai_passengers")
     O.shields = setting(config, "shields", "enabled")
@@ -1672,7 +1675,7 @@ return {
     O.oilSpread = setting(config, "oil", "spread")
     O.oilAmount = number(config, "oil", "amount", 5, 200)
     O.oilDamage = setting(config, "oil", "damage")
-    local siege = O.catapults or O.freeSpots or O.tentRange or O.dock or O.towerOrders or O.shields
+    local siege = O.catapults or O.freeSpots or O.tentRange or O.dock or O.towerCrew or O.towerOrders or O.shields
       or O.engineers or O.standing or O.scatter < 100 or O.oilAim or O.oilSpread
     if not (siege or O.passengers or O.aiPassengers) then
       return
@@ -1686,6 +1689,23 @@ return {
     state.standing = O.standing and try("siege engines dropping destroyed targets", enableStandingTargets)
     state.tents = (O.freeSpots or O.tentRange) and try("siege tent placement", enableTents)
     state.dock = O.dock and try("siege tower docking", enableDocking)
+    O.towerCrew = O.towerCrew and try("siege towers waiting for their crew", function()
+      bind.readUnits()
+      local crew = scan(CREWING.AOB_TOWER_CREW, "the siege tower's crew")
+      if operand(crew, CREWING.TOWER_CREW, "the siege tower's crew") ~= G.units + U.CREW then
+        error("the unit layout could not be verified", 0)
+      end
+      G.towerCrewNeeded = u16(crew + CREWING.TOWER_CREW_NEEDED)
+      local dispatch = scan(CREWING.AOB_TOWER_MOVE, "the siege tower's move")
+      local size = CREWING.TOWER_MOVE_SIZE
+      local move = (dispatch + 10 + rd32(dispatch + 6)) & 0xFFFFFFFF
+      if (dispatch + size + rd32(dispatch + size - 4)) & 0xFFFFFFFF ~= move then
+        error("the siege tower's move is not the code this module knows", 0)
+      end
+      local gate = assemble(templates.towerCrew, { CREW = G.units + U.CREW, NEEDED = G.towerCrewNeeded,
+        CREWTEST = crew, MOVE = move, NEXT = dispatch + size })
+      patch(dispatch, jumpCode(dispatch, gate, size), size)
+    end)
     state.oil = (O.oilAim or O.oilSpread) and try("Oil engineer customization", enableOil)
     state.commands = (O.towerOrders or O.shields or O.engineers)
       and try("shield, siege tower and engineer orders", enableCommands)
@@ -1711,7 +1731,7 @@ return {
           return crewPolicy and crewPolicy(tower)
         end, hasCrewPolicy = crewPolicy ~= nil,
         player = O.passengers, ai = O.aiPassengers, maxTribes = MAX_TRIBES,
-        lift = lift, slow = slow,
+        lift = lift, slow = slow, crewNeeded = O.towerCrew and G.towerCrewNeeded or 0,
         playerStride = P.STRIDE, aiType = G.players + P.AI_TYPE,
         aob = { updateCall = AOB_UPDATE_CALL, updateTable = UPDATE_TABLE, currentAt = UPDATE_CURRENT_AT,
           instruction = AOB_INSTRUCTION, moveCommand = OILAT.AOB_MOVE_COMMAND,
@@ -1730,7 +1750,8 @@ return {
     log(INFO, string.format("%s: catapults %s, shooting on the way %s (fire ballistas %s), other enemies %s, "
       .. "scatter %s, destroyed targets dropped %s, "
       .. "tent spots %s, tents by range %s "
-      .. "(up to %d tiles short), engineers into tents %s, tower docking %s, tower orders %s, shields %s",
+      .. "(up to %d tiles short), engineers into tents %s, tower docking %s, tower crew %s, tower orders %s, "
+      .. "shields %s",
       MODULE_NAME, word(O.catapults, state.catapults), word(O.onTheWay, state.walking),
       word(O.onTheWay, state.ballistas),
       O.otherEnemies and "on" or "off",
@@ -1739,6 +1760,7 @@ return {
       word(O.freeSpots, state.tents),
       word(O.tentRange, state.tents), O.variation,
       word(setting(config, "tents", "engineers"), state.engineers), word(O.dock, state.dock),
+      word(setting(config, "towers", "crew"), O.towerCrew),
       word(setting(config, "towers", "orders"), state.towers), word(setting(config, "shields", "enabled"),
         O.shields and state.commands)))
   end,

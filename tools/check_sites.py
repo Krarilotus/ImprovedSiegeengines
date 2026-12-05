@@ -153,6 +153,12 @@ def check(name, e):
     need(operand(crew, 'TOWER_CREW') - units == fields['FB_CREW'], name + ' tower crew field')
     print('         tower crew field %X required %d' % (fields['FB_CREW'],
         e.b(crew + NUM['TOWER_CREW_NEEDED'], 1)[0]))
+    move = scan('AOB_TOWER_MOVE')
+    size = NUM['TOWER_MOVE_SIZE']
+    target = (move + 10 + e.i32(move + 6)) & 0xFFFFFFFF
+    need(target == (move + size + e.i32(move + size - 4)) & 0xFFFFFFFF, name + ' tower move targets')
+    need(crew < move < target, name + ' tower crew test and move in one function')
+    print('         tower crew test %X move dispatch %X move %X' % (crew, move, target))
     catapult = scan('AOB_UPDATE_CATAPULT')
     call(catapult + NUM['CATAPULT_SET_DESTINATION'], 'setDestinationForUnit')
     need(operand(catapult, 'CATAPULT_LEAVE_TRIBE') == tribes, 'CATAPULT_LEAVE_TRIBE troops')

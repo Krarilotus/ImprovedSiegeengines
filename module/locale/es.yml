@@ -31,6 +31,8 @@ tents_range: Ubicar tiendas de asedio a distancia dentro del alcance
 tents_range_details: La IA coloca las tiendas de catapultas, trabuquetes y balistas de fuego donde las máquinas puedan alcanzar el objetivo.
 towers_ai_passengers: La IA embarca tropas a distancia en torres de asedio
 towers_ai_passengers_details: Las torres de asedio de la IA pueden llevar tropas a distancia a bordo.
+towers_crew: Las torres de asedio esperan a su tripulación
+towers_crew_details: Una torre de asedio solo avanza con su tripulación completa de ingenieros, y solo entonces una torre de la IA lleva tropas a bordo.
 towers_dock: Acoplar torres de asedio en más murallas
 towers_dock_details: Ordena a una torre de asedio acoplarse a una muralla, incluidas las diagonales.
 towers_group: Tripulaciones de torres de asedio

@@ -31,6 +31,8 @@ tents_range: 将远程攻城帐篷建在射程内
 tents_range_details: AI 会把投石车、重型投石机和火焰弩炮的帐篷建在这些器械能打到目标的位置。
 towers_ai_passengers: AI 将远程部队装入攻城塔
 towers_ai_passengers_details: AI 攻城塔可以让远程部队登乘。
+towers_crew: 攻城塔等待乘员到齐
+towers_crew_details: 攻城塔只有在工程师乘员到齐后才会移动，AI 攻城塔也只在此后让部队登乘。
 towers_dock: 让攻城塔能停靠更多城墙
 towers_dock_details: 命令攻城塔停靠城墙，包括斜向城墙。
 towers_group: 攻城塔乘员
