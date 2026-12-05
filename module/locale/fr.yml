@@ -22,8 +22,8 @@ oil_spread_details: L’huile versée propage le feu au terrain voisin.
 shields_enabled: Les boucliers IA restent avec leurs troupes
 shields_enabled_details: Les boucliers IA suivent les troupes alliées pour les protéger.
 tags.behavior: Comportement
-tents_engineers: Laisser les ingénieurs entrer dans leurs tentes
-tents_engineers_details: Les ingénieurs IA affectés peuvent atteindre et entrer dans leurs tentes de siège.
+tents_engineers: Laisser les ingénieurs entrer dans les tentes et manœuvrer les engins
+tents_engineers_details: Les ingénieurs IA affectés atteignent leurs tentes de siège et y entrent, et les ingénieurs inactifs manœuvrent les engins construits sans équipage complet.
 tents_free: Réutiliser les emplacements libres de tentes de siège
 tents_free_details: L’IA peut bâtir de nouvelles tentes de siège sur les emplacements libérés.
 tents_group: Tentes de siège IA
