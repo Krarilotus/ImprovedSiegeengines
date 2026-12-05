@@ -1044,42 +1044,44 @@ templates.prepareTent = [[
 ]]
 
 -- placeSiegeTentAtAttackAngle(tribe, type) and placeSiegeTentOrTunnelAtSuitableLocation(tribe,
--- type, kind, x), thiscall: try the narrow band, then the wide one, then the game's own way.
--- ARGS is the argument count, ORIG the game's function with its first five bytes replayed.
+-- type, kind, x), thiscall: try the narrow band, then the wide one, then the game's own way with
+-- the free tile between tents, then without it ([D+0x144] = 1). ARGS is the argument count, ORIG
+-- the game's function with its first five bytes replayed.
 templates.tentWrapper = [[
   mov [D + 0x88], ecx
   push dword [esp + 8]
   push dword [esp + 8]
   call PREPARE
-  mov ecx, [D + 0x88]
-  repeat ARGS
-  push dword [esp + ARGS*4]
-  end repeat
-  call ORIG
+  cmp dword [D + 0x60], 0
+  je .native
+  call .try
   test eax, eax
   jnz .done
-  cmp dword [D + 0x60], 0
-  je .done
   mov eax, [D + 0x94]
   mov [D + 0x64], eax
   mov eax, [D + 0x98]
   mov [D + 0x68], eax
-  mov ecx, [D + 0x88]
-  repeat ARGS
-  push dword [esp + ARGS*4]
-  end repeat
-  call ORIG
+  call .try
   test eax, eax
   jnz .done
   mov dword [D + 0x60], 0
-  mov ecx, [D + 0x88]
-  repeat ARGS
-  push dword [esp + ARGS*4]
-  end repeat
-  call ORIG
+.native:
+  call .try
+  test eax, eax
+  jnz .done
+  mov dword [D + 0x144], 1
+  call .try
 .done:
   mov dword [D + 0x60], 0
+  mov dword [D + 0x144], 0
   ret ARGS*4
+.try:
+  mov ecx, [D + 0x88]
+  repeat ARGS
+  push dword [esp + ARGS*4 + 4]
+  end repeat
+  call ORIG
+  ret
 ]]
 
 -- The first five bytes of both tent functions (push ebx; mov ebx, [esp+8]), replayed.
@@ -1090,8 +1092,9 @@ templates.tentOrig = [[
 ]]
 
 -- algFindAttackAngle, a tent spot the search reached: eax = its index. Takes the place of the
--- game's "never used" test (three == 0 and tribeID == 0). FOUND is the game's je after it:
--- ZF set takes the spot through that branch, wherever another module points it.
+-- game's "never used" test (three == 0 and tribeID == 0). Every spot taken has a free 3x3 (the
+-- test of the game's other tent search). FOUND is the game's je after it: ZF set takes the spot
+-- through that branch, wherever another module points it.
 templates.tentSpot = [[
   push eax
   push ebx
@@ -1103,7 +1106,7 @@ templates.tentSpot = [[
   cmp dword [esi + THREE], 0
   jne .used
   test ebx, ebx
-  jz .band
+  jz .fresh
 .used:
   cmp dword [D + 0x04], 0
   je .reject
@@ -1120,12 +1123,13 @@ templates.tentSpot = [[
 .vacant:
   mov eax, [esi + TID - 0x10]
   mov edx, [esi + TID - 0x0C]
-  call FOOTPRINT
+  call SAFE
   test eax, eax
   jz .reject
+.fresh:
   mov eax, [esi + TID - 0x10]
   mov edx, [esi + TID - 0x0C]
-  call SAFE
+  call FOOTPRINT
   test eax, eax
   jz .reject
 .band:
@@ -1145,6 +1149,8 @@ templates.tentSpot = [[
   cmp eax, [D + 0x68]
   jg .reject
 .spaced:
+  cmp dword [D + 0x144], 0
+  jne .accept
   mov eax, [esi + TID - 0x10]
   mov edx, [esi + TID - 0x0C]
   call SPACING
@@ -1349,6 +1355,8 @@ templates.tentLocation = [[
 -- findAppropriateLocationForSiegeTent, a tile that passed every native test (the 3x3 is free and
 -- level): esi = its tile. A site next to another siege tent goes back to the search.
 templates.tentAdmitted = [[
+  cmp dword [D + 0x144], 0
+  jne ADMITTED
   movzx edx, word [TILEY + esi*2]
   lea ecx, [edx + edx*2]
   mov eax, esi

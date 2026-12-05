@@ -26,7 +26,8 @@
      is in reach. Tents for catapults, trebuchets and fire ballistas go where the engine can
      reach the castle: 0 to `variation` tiles short of its range from the castle's walls and
      towers, picked a bit differently for each tent. Every tent keeps a free tile to the next
-     siege tent, so no tent stands on another's entrance.
+     siege tent, so no tent stands on another's entrance, unless there is no other site. A tent
+     spot is offered only while its 3x3 is free.
 
   3. Siege towers. A tower docks where the game would, else with its corner against a
      diagonal wall, else at the same wall up to three tiles along. The AI no longer waits for
