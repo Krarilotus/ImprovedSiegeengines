@@ -31,9 +31,9 @@
 
   3. Siege towers. A tower docks where the game would, else with its corner against a
      diagonal wall, else at the same wall up to three tiles along. The AI no longer waits for
-     its own list of "good walls": an idle tower looks for the nearest enemy wall it can dock
-     at, and when there is none it walks with the army's patrol troops (or the main army) like
-     a big shield until there is.
+     its own list of "good walls": an idle tower with its full crew looks for the nearest enemy
+     wall it can dock at, and when there is none it walks with the army's patrol troops (or the
+     main army) like a big shield until there is.
 
   4. Portable shields walk with the AI's own troops only: the moat fillers first, then the
      ranged siege engines, then the backup troops - never the main army, never a deer. More
@@ -150,6 +150,14 @@ local FREE_TILE_PROLOGUE = { 0x83, 0xEC, 0x10, 0x53, 0x55, 0x8B, 0x6C, 0x24, 0x1
 local FREE_TILE_SIZE = 9
 local FREE_TILE_PF = { 0x5A, { 0xB9 } }
 local FREE_TILE_NAVIGATE = { 0x67, { 0xE8 } }
+
+-- UpdateSiegeTower, an idle tower: it waits (order state 6) unless its crew is the required
+-- engineer count.
+local CREW = {
+  AOB_TOWER_CREW = "66 8B 86 ? ? ? ? 66 2D ? 00 66 F7 D8 5F 1B C0 83 E0 ? 66 89 86",
+  TOWER_CREW = { 0x00, { 0x66, 0x8B, 0x86 } },    -- mov ax, [esi + crew]
+  TOWER_CREW_NEEDED = 0x09,                       -- sub ax, the required count
+}
 
 -- giveTribeAnInstruction, sending engineers into a siege building: its entrance test (which moves
 -- a blocked entrance), and the two calls that take the engineer out of the selection.
@@ -738,7 +746,7 @@ local function commandTowers(player, units)
     else
       towerStill[tower] = nil
     end
-    if not busy and unitAlive(tower) then
+    if not busy and unitAlive(tower) and u16(a + G.towerCrew) == G.towerCrewNeeded then
       -- given a wall from the AI's list last round and still not on its way: the list fails it
       if towerMode[tower] == "list" then listFailed[tower] = true end
       local tribe = s16(a + U.TRIBE)
@@ -1463,6 +1471,10 @@ local function enableCommands()
       bind.readTroopOrders(command)
       bind.readDestination()
       F.assign = core.exposeCode(callTarget(command + CMD_ASSIGN[1], "the troop target order"), 3, 1)
+      local crew = scan(CREW.AOB_TOWER_CREW, "the siege tower's crew")
+      G.towerCrew = operand(crew, CREW.TOWER_CREW, "the siege tower's crew") - G.units
+      if G.towerCrew < 0 or G.towerCrew >= U.STRIDE then error("the unit layout could not be verified", 0) end
+      G.towerCrewNeeded = u16(crew + CREW.TOWER_CREW_NEEDED)
       G.wide = operand(command, CMD_WIDE, "the AI's tower walls")
       bind.readWalls()
       bind.readTeams()

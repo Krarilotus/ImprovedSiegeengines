@@ -149,6 +149,10 @@ def check(name, e):
     free = scan('AOB_FREE_TILE', NUM['FREE_TILE_START'])
     expect(free, BYTES['FREE_TILE_PROLOGUE'], 'FREE_TILE_PROLOGUE')
     operand(free, 'FREE_TILE_PF'); call(free + SITE['FREE_TILE_NAVIGATE'][0], 'navigate')
+    crew = scan('AOB_TOWER_CREW')
+    need(operand(crew, 'TOWER_CREW') - units == fields['FB_CREW'], name + ' tower crew field')
+    print('         tower crew field %X required %d' % (fields['FB_CREW'],
+        e.b(crew + NUM['TOWER_CREW_NEEDED'], 1)[0]))
     catapult = scan('AOB_UPDATE_CATAPULT')
     call(catapult + NUM['CATAPULT_SET_DESTINATION'], 'setDestinationForUnit')
     need(operand(catapult, 'CATAPULT_LEAVE_TRIBE') == tribes, 'CATAPULT_LEAVE_TRIBE troops')
