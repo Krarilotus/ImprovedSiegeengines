@@ -865,7 +865,8 @@ end if
 ]]
 
 -- In the unit update table for foot soldiers and siege towers: riders are moved with their
--- tower after their own update; AI towers look for ranged troops every 32 ticks.
+-- tower after their own update; the towers of an AI with this module's AI logic (LOGIC by AI
+-- type) look for ranged troops every 32 ticks.
 T.update = [[
   mov eax, [CURRENT]
   imul ecx, eax, RECORD
@@ -891,6 +892,12 @@ T.update = [[
   cmp dword [RDAT + 4], 0
   je .tower
   mov eax, [CURRENT]
+  imul ecx, eax, 0x490
+  movsx edx, word [UNITS + 0x96 + ecx]
+  imul edx, edx, PSTRIDE
+  mov edx, [AITYPE + edx]
+  cmp byte [LOGIC + edx], 0
+  je .tower
   mov edx, [TICKS]
   add edx, eax
   test edx, 31
@@ -1418,6 +1425,7 @@ function riders.enable(env)
     BOARDREACH = BOARD_REACH, STOPREACH = STOP_REACH, AIREACH = AI_REACH,
     BOARDABLE = boardable, AIRANGED = ranged, SLOTS = slots, ORIGS = originals,
     TILEAT = G.tileAt, PSTRIDE = env.playerStride, AITYPE = env.aiType, CREWNEEDED = env.crewNeeded,
+    LOGIC = G.logic,
     CURPLAYER = operand(move, env.aob.localPlayer, "the local player"),
     GETMEMBER = callTarget(man + INSTR.MAN_MEMBER, "the troop's units"),
     SETDEST = callTarget(man + INSTR.MAN_DESTINATION, "setDestinationForUnit"),

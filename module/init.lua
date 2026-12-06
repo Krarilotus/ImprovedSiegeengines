@@ -44,7 +44,9 @@
      shields than places are spread evenly; with nobody to walk with they wait.
 
   Only the AI's siege engines are changed, except the docking and the crew in 3, which every
-  tower uses.
+  tower uses. An AI whose AIC sets ImprovedSiegeEngines_AILogic to false keeps the game's own
+  siege logic: the targets, shooting on the way and scatter in 1, the tents by range, the
+  engineers, the tower orders and docking in 3, 4 and its passengers in 5 are off for it.
 
   5. Siege tower passengers (riders.lua): foot soldiers ride on top of a siege tower, up to 9,
      shooting from there while it rolls; AI towers take on their own ranged troops close by.
@@ -1243,7 +1245,7 @@ local function values(extra)
     VALID = G.valid, BIDS = G.buildingIds, UNITMAP = G.unitIds, AREA = G.area,
     BTYPE = G.buildingType, BOWNER = G.buildingOwner, HEALTH = G.health, TEAMS = G.teams,
     RANGE = G.range, TICKS = G.ticks, UNITS = G.units, US = G.unitsState, TRIBES = G.tribes,
-    TSTRIDE = G.tribeStride, PLAYERS = G.players, MAXUNITS = G.maxUnits,
+    TSTRIDE = G.tribeStride, PLAYERS = G.players, MAXUNITS = G.maxUnits, LOGIC = G.logic,
     MAXTRIBES = MAX_TRIBES, TILES = TILES, TILEAT = G.tileAt, WALLAT = G.wallAt,
     CLEARAT = G.clearAt, FORT = G.fort, CIVILIAN = CIVILIAN_PENALTY, OTHER = OTHER_PENALTY,
     BSTATE = G.buildings and G.buildings + B.STATE,
@@ -1305,6 +1307,7 @@ local function enableCatapults()
     U_UID = G.units + U.UID, LORDTYPE = UT.LORD }))
   local hook = assemble(templates.catapultHook, values({
     SEARCH = search, LIVE = G.live, PICKLOG = luaFunction("the catapult target log", logPick),
+    PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE,
     PICKS = O.log and G.maxUnits or 0, PICKED = O.log and core.allocate(G.maxUnits * 4, true) or G.data,
     ALG_TILE = operand(harass, HARASS_RESULT, "the search result"),
     ALG_X = operand(harass, HARASS_TARGET_X, "the search result"),
@@ -1444,6 +1447,7 @@ local function enableDocking()
   bind.readMap()
   bind.readBuildings()
   bind.readUnits()
+  bind.readPlayers()
   bind.readData()
   bind.readWalls()
   local search = freeTileSearch()
@@ -1461,7 +1465,8 @@ local function enableDocking()
   end
   local game = assemble(templates.freeTileGame, { RESUME = search + FREE_TILE_SIZE })
   local diagonal = assemble(templates.diagonalDock, values({ DIAGS = diagonals, PF = pf, NAV = navigate }))
-  local free = assemble(templates.freeTile, values({ GAME = game, DIAGONAL = diagonal }))
+  local free = assemble(templates.freeTile, values({ GAME = game, DIAGONAL = diagonal,
+    PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE }))
   patch(search, jumpCode(search, free, FREE_TILE_SIZE), FREE_TILE_SIZE)
   G.freeTile = free
 end
@@ -1685,19 +1690,57 @@ local function enableCommands()
   local collectTents = assemble(templates.collectTents, values({ TLIST = G.tlist,
     BUILDINGS = G.buildings }))
   local lua = luaFunction("the shield, siege tower and engineer orders", onSiegeCommand)
+  local logic = { PLAYERS = G.players, PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE, LOGIC = G.logic,
+    NEXT = command + CMD_NEXT }
   local tail = assemble(templates.commandEnd, { D = G.data, LUA = lua, COLLECT = collect,
-    COLLECT_TENTS = collectTents, TLIST = G.tlist })
+    COLLECT_TENTS = collectTents, TLIST = G.tlist, PLAYERS = G.players, PSTRIDE = P.STRIDE,
+    AITYPE = P.AI_TYPE, LOGIC = G.logic })
   if O.towerOrders then
-    patch(command + CMD_TOWER[1], jumpCode(command + CMD_TOWER[1], command + CMD_NEXT, 7), 7)
+    logic.BACK = command + CMD_TOWER[1] + 7
+    local branch = assemble(templates.commandBranch, logic)
+    patch(command + CMD_TOWER[1], jumpCode(command + CMD_TOWER[1], branch, 7), 7)
   end
   if O.shields then
-    patch(command + CMD_SHIELD[1], jumpCode(command + CMD_SHIELD[1], command + CMD_NEXT, 6), 6)
+    logic.BACK, logic.SHIELD = command + CMD_SHIELD[1] + 6, 1
+    local branch = assemble(templates.commandBranch, logic)
+    patch(command + CMD_SHIELD[1], jumpCode(command + CMD_SHIELD[1], branch, 6), 6)
   end
   patch(command + CMD_EPILOGUE[1], jumpCode(command + CMD_EPILOGUE[1], tail, CMD_EPILOGUE_SIZE),
     CMD_EPILOGUE_SIZE)
 end
 
 local crewPolicy
+
+-- The AIC field ImprovedSiegeEngines_AILogic: false keeps that AI on the game's own siege logic,
+-- true (the default) gives it this module's AI parts as the options set them. G.logic holds a
+-- byte per AI type (1 = this module's AI logic, 0 for no AI), which the hooks read by the
+-- owner's AI type; the AIC Loader writes it when AI files are applied or reset.
+function bind.readAILogic()
+  G.logic = core.allocate(17, true)
+  for ai = 1, 16 do core.writeByte(G.logic + ai, 1) end
+  local loader = modules.aicloader
+  if not loader then return end
+  local field = "ImprovedSiegeEngines_AILogic"
+  try(field, function()
+    loader:registerAdditionalAICValue(MODULE_NAME, field, function(ai, value)
+      assert(value == nil, field .. " is set through an AIC update")
+      return byte(G.logic + ai) ~= 0
+    end, function(ai) core.writeByte(G.logic + ai, 1) end)
+    local ok, message = pcall(loader.registerAICUpdateProvider, loader, MODULE_NAME, {
+      handles = function(_, spec, resetting) return not resetting and spec[field] ~= nil end,
+      prepare = function(ai, spec)
+        if type(spec[field]) ~= "boolean" then error(field .. " must be true or false.", 0) end
+        local before, value = byte(G.logic + ai), spec[field] and 1 or 0
+        return { commit = function() core.writeByte(G.logic + ai, value) end,
+          rollback = function() core.writeByte(G.logic + ai, before) end }
+      end,
+    })
+    if not ok then
+      loader:unregisterAdditionalAICValue(MODULE_NAME, field)
+      error(message, 0)
+    end
+  end)
+end
 
 local function riderInterface(name, fallback)
   return function(_, ...)
@@ -1728,6 +1771,7 @@ return {
         log(ERROR, "Improved Siegeengines: " .. group .. " settings must be a table.")
       end
     end
+    bind.readAILogic()
     local lift = number(config, "towers", "passenger_lift", -40, 80)
     local slow = setting(config, "towers", "passenger_slow")
     O.catapults = setting(config, "catapults", "enabled")

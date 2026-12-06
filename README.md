@@ -109,7 +109,7 @@ third of their health where the oil reaches them; walls, towers, gatehouses and 
 
 ## Configure the module
 
-1. Enable Improved Siegeengines and its Map Extensions dependency in UCP. Open
+1. Enable Improved Siegeengines and its Map Extensions and AIC Loader dependencies in UCP. Open
    **Customizations** and find its options under **AI**, **Bugfixes** and **Balance Changes**.
 2. Choose the individual features, apply the configuration and restart the game. Click a
    setting title for details.
@@ -133,6 +133,12 @@ Presets can set these options under `improved-siegeengines`:
 | `towers.passenger_lift` | 4 | Passenger drawing height in pixels. |
 | `oil.amount` | 41 | Tiles covered by one pot when oil spreading is enabled. |
 | `diagnostics.log` | false | Log AI catapult and trebuchet targeting decisions. |
+
+An AI file can set `ImprovedSiegeEngines_AILogic` (AIC Loader) to `false`: that AI keeps the
+game's own siege logic. Its engineers, tents, catapults and trebuchets, shields and siege
+towers (orders, docking, AI passengers) get none of the module's AI parts. `true`, the default,
+leaves that AI to the options above. Destroyed targets, freed tent spots, the tower crew rule,
+passengers and oil stay as the options set them for everyone.
 
 Use Smarter Walls 1.0.16 or newer with this module. Smarter Walls used to do the diagonal
 docking; older versions change the same piece of the game and the two get in each other's way.
@@ -171,6 +177,8 @@ passes validation is restored in the existing save format. Invalid records are s
 * **Shields and towers**: the game's shield and tower branches in `aiCommandSiegeEngineTribes`
   are skipped; at its end the AI's shields, towers and ranged engines are collected in asm and
   lua gives the orders.
+* **Per AI**: a byte per AI type, written by the AIC Loader from `ImprovedSiegeEngines_AILogic`.
+  Each AI-side hook reads it by the owner's AI type; with 0 the game's own branch runs.
 
 Modules can call `isClimbingReady()`, `getFreeSeats(towerIndex)` and `boardUnit(towerIndex, unitIndex)` on the public interface.
 `registerTowerCrewPolicy(callback)` lets one module choose the crew before the AI tower update tries proximity boarding. The callback receives the tower index and returns true to skip proximity boarding for that update. It can register before or after passenger support initializes.

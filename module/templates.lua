@@ -113,6 +113,7 @@ templates.clearAt = [[
 -- attack-building order), with the building's id and uid at +0x94A/+0x9B4 and the tile kept at
 -- +0x9D0 as the tile shot keeps it; the targeting type stays the game's, so the next shot searches
 -- again. An engine the walking check stopped this tick takes the target that check found.
+-- An AI without this module's AI logic (LOGIC by AI type) keeps the game's search.
 -- With the log on, an engine's pick goes to lua (PICKLOG) only when its target tile changed
 -- (PICKED: the last tile per unit, PICKS units).
 templates.catapultHook = [[
@@ -124,6 +125,10 @@ templates.catapultHook = [[
   jne .vanilla
 .go:
   pushad
+  imul eax, ebp, PSTRIDE
+  mov eax, [PLAYERS + eax + AITYPE]
+  cmp byte [LOGIC + eax], 0
+  je .none
   cmp esi, [D + 0x58]
   jne .search
   mov eax, [TICKS]
@@ -226,9 +231,10 @@ templates.standingTarget = [[
 ]]
 
 -- setRandomShootLocation, where the random miss is ready (ecx along the engine's facing, esi
--- across it, edi the height) and about to be clamped: for AI catapults and trebuchets it is
--- scaled to SCATTER percent, and a catapult's miss - the game's runs 12 tiles short to 4 long -
--- is first centred on the target. [esp + 0x10] is the unit (UnitsState relative).
+-- across it, edi the height) and about to be clamped: for the catapults and trebuchets of an AI
+-- with this module's AI logic (LOGIC by AI type, 0 for no AI) it is scaled to SCATTER percent,
+-- and a catapult's miss - the game's runs 12 tiles short to 4 long - is first centred on the
+-- target. [esp + 0x10] is the unit (UnitsState relative).
 templates.scatterHook = [[
   push eax
   push edx
@@ -239,7 +245,8 @@ templates.scatterHook = [[
   cmp edx, 8
   jg .done
   imul edx, edx, PSTRIDE
-  cmp dword [PLAYERS + edx + AITYPE], 0
+  mov edx, [PLAYERS + edx + AITYPE]
+  cmp byte [LOGIC + edx], 0
   je .done
   movzx eax, word [eax + 0x6A2]
   cmp eax, 0x27
@@ -308,7 +315,8 @@ templates.livePlayer = [[
 ]]
 
 -- In the unit update table for catapults, trebuchets and fire ballistas (cdecl, no arguments; the
--- unit is the current unit). Every 16 ticks an AI engine that walks (state 1 or 0x65) or creeps
+-- unit is the current unit). Every 16 ticks an engine of an AI with this module's AI logic
+-- (LOGIC by AI type) that walks (state 1 or 0x65) or creeps
 -- forward in the AI's siege steps (9) looks for a target from where it stands, once; with one it
 -- stops walking and takes the target the way the game's idle code would. Then whatever update
 -- function the table held runs.
@@ -351,7 +359,8 @@ templates.walkCheck = [[
   cmp edx, 8
   jg .go
   imul edx, edx, PSTRIDE
-  cmp dword [AITYPE + edx], 0
+  mov edx, [AITYPE + edx]
+  cmp byte [LOGIC + edx], 0
   je .go
   movsx edx, word [U_TYPE + ecx]
   pushad
@@ -942,7 +951,8 @@ templates.distanceMap = [[
 -- tents go by range, and, for a siege engine's tent, the band of distances from the castle its
 -- tent should stand at: up to MARGIN short of a ranged engine's reach, from MARGIN beyond the
 -- archers' and crossbowmen's (22, 23) reach for an engine that walks to the wall. With tents by
--- range, [D+0x14C] = 1 for any siege engine's tent.
+-- range, [D+0x14C] = 1 for any siege engine's tent. Neither for an AI without this module's AI
+-- logic (LOGIC by AI type): its tents go the game's own way.
 templates.prepareTent = [[
   push ebx
   push esi
@@ -976,6 +986,10 @@ templates.prepareTent = [[
   call THREATLIST
 .range:
   cmp dword [D + 0x08], 0
+  je .out
+  imul eax, esi, 0x39F4
+  mov eax, [PLAYERS + eax + 0x2300]
+  cmp byte [LOGIC + eax], 0
   je .out
   mov eax, [esp + 0x18]
   xor ecx, ecx
@@ -1581,7 +1595,8 @@ templates.diagonalDock = [[
 -- UnitsState::findFreeTileNearby(unit, wallTile), thiscall: where a siege tower stands to dock.
 -- The game's own spot first, then the diagonal one, then the same for the wall tiles of the
 -- same owner up to three tiles along (nearest ring first, always in the same order, so the
--- answer for a wall tile never changes while nothing on the map does).
+-- answer for a wall tile never changes while nothing on the map does). The towers of an AI
+-- without this module's AI logic (LOGIC by AI type) take only the game's own spot.
 templates.freeTile = [[
   push dword [esp + 8]
   push dword [esp + 8]
@@ -1590,6 +1605,16 @@ templates.freeTile = [[
   jnz .ret
   cmp dword [D + 0x10], 0
   je .ret
+  mov edx, [esp + 4]
+  imul edx, edx, 0x490
+  movsx edx, word [UNITS + edx + 0x96]
+  imul edx, edx, PSTRIDE
+  mov edx, [PLAYERS + edx + AITYPE]
+  test edx, edx
+  jz .dock
+  cmp byte [LOGIC + edx], 0
+  je .ret
+.dock:
   push ebx
   push esi
   push edi
@@ -1944,12 +1969,17 @@ templates.collectTents = [[
 ]]
 
 -- aiCommandSiegeEngineTribes(player), at its end: lua gives the shields, towers and engineers
--- their orders, then the game's epilogue. Lua runs only when there is something to order: a shield
--- or tower, or an engineer and a siege tent or an unmanned engine.
+-- their orders, then the game's epilogue. Lua runs only for an AI with this module's AI logic
+-- (LOGIC by AI type) and when there is something to order: a shield or tower, or an engineer and
+-- a siege tent or an unmanned engine.
 templates.commandEnd = [[
   pushad
   mov eax, [esp + 0x48]
   mov [D + 0x130], eax
+  imul eax, eax, PSTRIDE
+  mov eax, [PLAYERS + eax + AITYPE]
+  cmp byte [LOGIC + eax], 0
+  je .done
   call COLLECT
   mov dword [TLIST], 0
   test dword [D + 0x138], 1
@@ -1972,6 +2002,25 @@ templates.commandEnd = [[
   pop ebx
   add esp, 0x14
   ret 4
+]]
+
+-- aiCommandSiegeEngineTribes, its siege tower branch (movsx eax, word [ebx + 0x24A]) or, with
+-- SHIELD, its shield branch (jne <next unit>, after cmp ax, 0x3C): an AI with this module's AI
+-- logic (LOGIC by AI type) goes on to the next unit, as lua orders its towers and shields; any
+-- other AI takes the game's branch (BACK). [esp + 0x28] is the player.
+templates.commandBranch = [[
+if defined SHIELD
+  jne NEXT
+end if
+  mov eax, [esp + 0x28]
+  imul eax, eax, PSTRIDE
+  mov eax, [PLAYERS + eax + AITYPE]
+  cmp byte [LOGIC + eax], 0
+  jne NEXT
+if ~ defined SHIELD
+  movsx eax, word [ebx + 0x24A]
+end if
+  jmp BACK
 ]]
 
 ---------------------------------------------------------------------------------------
