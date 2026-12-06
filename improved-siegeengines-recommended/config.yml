@@ -46,6 +46,9 @@ config-sparse:
           ai_passengers:
             contents:
               suggested-value: true
+          crew:
+            contents:
+              suggested-value: true
         shields:
           enabled:
             contents:
