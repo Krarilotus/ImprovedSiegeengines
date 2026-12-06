@@ -33,6 +33,8 @@ towers_ai_passengers: La IA embarca tropas a distancia en torres de asedio
 towers_ai_passengers_details: Las torres de asedio de la IA pueden llevar tropas a distancia a bordo.
 towers_crew: Las torres de asedio esperan a su tripulación
 towers_crew_details: Una torre de asedio solo avanza con su tripulación completa de ingenieros, y solo entonces una torre de la IA lleva tropas a bordo.
+towers_pits: 'Los pozos de muerte ceden ante las torres de asedio que se acoplan'
+towers_pits_details: 'Los pozos de muerte donde se acopla una torre de asedio se eliminan antes, para que la torre ya no se rompa en suelo defectuoso. La torre pierde un 10 % de su vida por cada pozo (pit_damage).'
 towers_dock: Acoplar torres de asedio en más murallas
 towers_dock_details: Ordena a una torre de asedio acoplarse a una muralla, incluidas las diagonales.
 towers_group: Tripulaciones de torres de asedio

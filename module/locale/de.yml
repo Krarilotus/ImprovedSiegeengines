@@ -33,6 +33,8 @@ towers_ai_passengers: KI besetzt Belagerungstürme mit Fernkämpfern
 towers_ai_passengers_details: KI-Belagerungstürme können Fernkämpfer an Bord nehmen.
 towers_crew: Belagerungstürme warten auf ihre Besatzung
 towers_crew_details: Ein Belagerungsturm fährt nur mit voller Ingenieursbesatzung, und erst dann nimmt ein KI-Turm Passagiere auf.
+towers_pits: 'Tötungsgruben weichen andockenden Belagerungstürmen'
+towers_pits_details: 'Tötungsgruben an der Stelle, an der ein Belagerungsturm andockt, werden vorher entfernt, damit der Turm nicht mehr zu fehlerhaftem Boden zerfällt. Der Turm verliert pro Grube 10 % seiner Lebenspunkte (pit_damage).'
 towers_dock: Belagerungstürme an mehr Mauern andocken
 towers_dock_details: Befiehl einem Belagerungsturm, an einer Mauer anzudocken, auch an diagonalen Mauern.
 towers_group: Belagerungsturm-Besatzungen

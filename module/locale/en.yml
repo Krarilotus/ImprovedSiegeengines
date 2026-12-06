@@ -33,6 +33,8 @@ towers_ai_passengers: AI loads ranged troops onto siege towers
 towers_ai_passengers_details: AI siege towers can take ranged troops aboard.
 towers_crew: Siege towers wait for their crew
 towers_crew_details: A siege tower moves only with its full engineer crew, and an AI tower takes passengers only then.
+towers_pits: 'Killing pits give way under docking siege towers'
+towers_pits_details: 'Killing pits under the spot where a siege tower docks are removed first, so they no longer break the tower into glitched ground. The tower loses 10% of its health for each pit (pit_damage).'
 towers_dock: Dock siege towers at more walls
 towers_dock_details: Order a siege tower to dock at a wall, including diagonal walls.
 towers_group: Siege tower crews

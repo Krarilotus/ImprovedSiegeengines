@@ -61,6 +61,66 @@ templates.tileAt = [[
   ret
 ]]
 
+-- A siege tower about to be placed on the map (edi = its unit offset): every killing pit on its 3x3
+-- goes through the game's deleteBuilding, then the tower loses DAMAGE percent of its full health per
+-- pit, keeping at least 1. Then the two reads it replaced.
+templates.dockPits = [[
+  pushad
+  xor ebp, ebp
+  push -1
+.row:
+  push -1
+.column:
+  movsx eax, word [UNITS + 0xC4 + edi]
+  add eax, [esp]
+  movsx edx, word [UNITS + 0xC6 + edi]
+  add edx, [esp + 4]
+  call TILEAT
+  test eax, eax
+  jl .next
+  movsx eax, word [BIDS + eax*2]
+  test eax, eax
+  jle .next
+  imul ecx, eax, 0x32C
+  cmp word [BTYPE + ecx], PIT
+  jne .next
+  mov word [BSTATE + ecx], 3
+  mov word [BRUBBLE + ecx], 0
+  push eax
+  mov ecx, BS
+  call DELETE
+  inc ebp
+.next:
+  inc dword [esp]
+  cmp dword [esp], 1
+  jle .column
+  add esp, 4
+  inc dword [esp]
+  cmp dword [esp], 1
+  jle .row
+  add esp, 4
+  test ebp, ebp
+  jz .done
+  mov eax, [UNITS + 0x3CC + edi]
+  imul eax, ebp
+  imul eax, eax, DAMAGE
+  mov ecx, 100
+  cdq
+  idiv ecx
+  mov edx, [UNITS + 0x3C8 + edi]
+  sub edx, eax
+  cmp edx, 1
+  jge .store
+  mov edx, 1
+.store:
+  mov [UNITS + 0x3C8 + edi], edx
+.done:
+  popad
+  movsx ecx, word [UNITS + 0xC6 + edi]
+  movsx edx, word [UNITS + 0xC4 + edi]
+  jmp RESUME
+]]
+
 templates.wallAt = [[
   call TILEAT
   test eax, eax

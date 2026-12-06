@@ -132,6 +132,27 @@ options:
   category:
   - '{{bugfixes}}'
   - '{{cat_siege_crews}}'
+- url: improved-siegeengines.towers.pits
+  name: improved-siegeengines-towers-pits
+  text: '{{towers_pits_details}}'
+  display: UCP2Switch
+  contents:
+    type: boolean
+    value: true
+  header: '{{towers_pits}}'
+  category:
+  - '{{bugfixes}}'
+  - '{{cat_siege_digging}}'
+- url: improved-siegeengines.towers.pit_damage
+  name: improved-siegeengines-towers-pit-damage
+  display: Number
+  contents:
+    type: integer
+    value: 10
+    min: 0
+    max: 100
+    step: 1
+  hidden: true
 - display: GroupBox
   hasHeader: true
   header: '{{towers_group}}'

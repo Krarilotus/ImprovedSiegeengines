@@ -33,6 +33,8 @@ towers_ai_passengers: AI 将远程部队装入攻城塔
 towers_ai_passengers_details: AI 攻城塔可以让远程部队登乘。
 towers_crew: 攻城塔等待乘员到齐
 towers_crew_details: 攻城塔只有在工程师乘员到齐后才会移动，AI 攻城塔也只在此后让部队登乘。
+towers_pits: '攻城塔停靠时清除陷阱坑'
+towers_pits_details: '攻城塔停靠位置上的陷阱坑会先被移除，攻城塔不再碎成错误的地面。每移除一个坑，攻城塔损失 10% 生命值（pit_damage）。'
 towers_dock: 让攻城塔能停靠更多城墙
 towers_dock_details: 命令攻城塔停靠城墙，包括斜向城墙。
 towers_group: 攻城塔乘员
