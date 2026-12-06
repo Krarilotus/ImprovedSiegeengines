@@ -22,6 +22,8 @@ oil_spread_details: A kiöntött olaj továbbterjeszti a tüzet a környező tal
 shields_enabled: Az MI-pajzsok a saját csapataikkal maradnak
 shields_enabled_details: Az MI-pajzsok követik a szövetséges csapatokat, hogy védjék őket.
 tags.behavior: Viselkedés
+tents_defensive_crews: A mérnökök kezelik a védelmi gépeket
+tents_defensive_crews_details: Minden körben a tétlen MI-mérnökök kezelik az összes otthoni gépet, a tornyokon is, és az MI újakat toboroz, ha kevés a szabad.
 tents_engineers: A mérnökök bemehessenek a sátrakba, és kezelhessék a gépeket
 tents_engineers_details: A beosztott MI-mérnökök elérik és elfoglalják az ostromsátraikat, a tétlen mérnökök pedig kezelik a hiányos legénységgel épült gépeket.
 tents_free: Felszabadult ostromsátor-helyek újrahasználata

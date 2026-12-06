@@ -86,6 +86,19 @@ options:
   - '{{ai}}'
   - '{{fixes}}'
   - '{{cat_siege_targeting}}'
+- url: improved-siegeengines.tents.defensive_crews
+  name: improved-siegeengines-tents-defensive-crews
+  text: '{{tents_defensive_crews_details}}'
+  display: UCP2Switch
+  enabled: improved-siegeengines.tents.engineers
+  contents:
+    type: boolean
+    value: false
+  header: '{{tents_defensive_crews}}'
+  category:
+  - '{{ai}}'
+  - '{{fixes}}'
+  - '{{cat_siege_targeting}}'
 - url: improved-siegeengines.towers.orders
   name: improved-siegeengines-towers-orders
   text: '{{towers_orders_details}}'

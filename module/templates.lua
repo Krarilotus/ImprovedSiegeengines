@@ -2037,7 +2037,8 @@ templates.commandEnd = [[
 -- engines of an AI with this module's AI logic (LOGIC by AI type) when COLLECT's flags hold WANT:
 -- updateAIPlayerState's clearOutdatedAITribes each turn of an attack, with an engineer and an
 -- unmanned engine of the attacking army (3); updateAIBehaviour's aiCreateSiegeUnits each turn of
--- the AI, with an engine at home waiting for its crew (4).
+-- the AI, with an engine at home waiting for its crew (4), for an AI with the module's defensive
+-- crews (CREWS by AI type).
 templates.aiTurn = [[
   push dword [esp + 4]
   call ORIGINAL
@@ -2048,6 +2049,10 @@ templates.aiTurn = [[
   mov eax, [PLAYERS + eax + AITYPE]
   cmp byte [LOGIC + eax], 0
   je .done
+if defined CREWS
+  cmp byte [CREWS + eax], 0
+  je .done
+end if
   call COLLECT
   mov eax, [D + 0x138]
   and eax, WANT

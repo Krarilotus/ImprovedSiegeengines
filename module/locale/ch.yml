@@ -22,6 +22,8 @@ oil_spread_details: 倒出的滚油会将火焰蔓延到周围地面。
 shields_enabled: AI 移动盾牌随己方部队行动
 shields_enabled_details: AI 移动盾牌会跟随友军并提供掩护。
 tags.behavior: 行为
+tents_defensive_crews: 工程师操作防御器械
+tents_defensive_crews_details: 每回合，空闲的 AI 工程师会操作家中的所有器械（包括塔上的），空闲工程师不足时 AI 会招募更多。
 tents_engineers: 让工程师进入帐篷并操作器械
 tents_engineers_details: 指派的 AI 工程师会到达并进入攻城帐篷，空闲工程师会操作建成时人手不足的器械。
 tents_free: 复用已清空的攻城帐篷点位

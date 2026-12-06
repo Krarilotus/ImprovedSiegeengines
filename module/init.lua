@@ -59,7 +59,7 @@ local MODULE_NAME = "improved-siegeengines"
 local DEFAULTS = {
   catapults = { enabled = false, on_the_way = false, other_enemies = false, scatter = 100,
     drop_destroyed = false },
-  tents = { free = false, range = false, variation = 10, engineers = false },
+  tents = { free = false, range = false, variation = 10, engineers = false, defensive_crews = false },
   towers = { dock = false, orders = false, crew = false, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false },
   shields = { enabled = false },
   oil = { aim = false, spread = false, amount = 41, damage = false },
@@ -1695,8 +1695,8 @@ local function enableCommands()
     end)
   end
   local turns = { { turn, clear, 3 } }
-  if O.engineers then
-    try("defensive engine crews", function()
+  if O.engineers and O.homeCrews then
+    O.homeCrews = try("defensive engine crews", function()
       local home = scan(CREWING.AOB_HOME_TURN, "the AI's turn") + CREWING.HOME_CALL
       local create = callTarget(home, "the AI's turn")
       G.recruit = operand(create, CREWING.RECRUIT, "the AI's request for an engineer") - G.players
@@ -1747,7 +1747,7 @@ local function enableCommands()
           local player = rd32(G.data + 0x130)
           if player >= 1 and player <= 8 then crewEngines(player, siegeUnits(player), home) end
         end), PLAYERS = G.players,
-        PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE, LOGIC = G.logic })
+        PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE, LOGIC = G.logic, CREWS = home and G.homeCrews or nil })
       patch(at[1], { 0xE8, core.itob(core.getRelativeAddress(at[1], crew, -5)) }, 5)
     end
   end
@@ -1773,32 +1773,50 @@ end
 
 local crewPolicy
 
--- The AIC field ImprovedSiegeEngines_AILogic: false keeps that AI on the game's own siege logic,
--- true (the default) gives it this module's AI parts as the options set them. G.logic holds a
--- byte per AI type (1 = this module's AI logic, 0 for no AI), which the hooks read by the
--- owner's AI type; the AIC Loader writes it when AI files are applied or reset.
-function bind.readAILogic()
-  G.logic = core.allocate(17, true)
-  for ai = 1, 16 do core.writeByte(G.logic + ai, 1) end
+-- The AIC fields: ImprovedSiegeEngines_AILogic false keeps that AI on the game's own siege logic,
+-- ImprovedSiegeEngines_DefensiveCrews false on the game's own crews for its engines at home; true
+-- (the default) gives it this module's AI parts as the options set them. Each field has a byte
+-- per AI type in G (1 = this module's, 0 for no AI), which the hooks read by the owner's AI type;
+-- the AIC Loader writes it when AI files are applied or reset.
+function bind.readAIFields()
+  local AIC_FIELDS = { { "ImprovedSiegeEngines_AILogic", "logic" },
+    { "ImprovedSiegeEngines_DefensiveCrews", "homeCrews" } }
+  for _, f in ipairs(AIC_FIELDS) do
+    G[f[2]] = core.allocate(17, true)
+    for ai = 1, 16 do core.writeByte(G[f[2]] + ai, 1) end
+  end
   local loader = modules.aicloader
   if not loader then return end
-  local field = "ImprovedSiegeEngines_AILogic"
-  try(field, function()
-    loader:registerAdditionalAICValue(MODULE_NAME, field, function(ai, value)
-      assert(value == nil, field .. " is set through an AIC update")
-      return byte(G.logic + ai) ~= 0
-    end, function(ai) core.writeByte(G.logic + ai, 1) end)
+  try("the AIC field support", function()
+    for _, f in ipairs(AIC_FIELDS) do
+      loader:registerAdditionalAICValue(MODULE_NAME, f[1], function(ai, value)
+        assert(value == nil, f[1] .. " is set through an AIC update")
+        return byte(G[f[2]] + ai) ~= 0
+      end, function(ai) core.writeByte(G[f[2]] + ai, 1) end)
+    end
     local ok, message = pcall(loader.registerAICUpdateProvider, loader, MODULE_NAME, {
-      handles = function(_, spec, resetting) return not resetting and spec[field] ~= nil end,
+      handles = function(_, spec, resetting)
+        if resetting then return false end
+        for _, f in ipairs(AIC_FIELDS) do
+          if spec[f[1]] ~= nil then return true end
+        end
+        return false
+      end,
       prepare = function(ai, spec)
-        if type(spec[field]) ~= "boolean" then error(field .. " must be true or false.", 0) end
-        local before, value = byte(G.logic + ai), spec[field] and 1 or 0
-        return { commit = function() core.writeByte(G.logic + ai, value) end,
-          rollback = function() core.writeByte(G.logic + ai, before) end }
+        local writes = {}
+        for _, f in ipairs(AIC_FIELDS) do
+          local value = spec[f[1]]
+          if value ~= nil then
+            if type(value) ~= "boolean" then error(f[1] .. " must be true or false.", 0) end
+            writes[#writes + 1] = { G[f[2]] + ai, byte(G[f[2]] + ai), value and 1 or 0 }
+          end
+        end
+        return { commit = function() for _, w in ipairs(writes) do core.writeByte(w[1], w[3]) end end,
+          rollback = function() for _, w in ipairs(writes) do core.writeByte(w[1], w[2]) end end }
       end,
     })
     if not ok then
-      loader:unregisterAdditionalAICValue(MODULE_NAME, field)
+      for _, f in ipairs(AIC_FIELDS) do loader:unregisterAdditionalAICValue(MODULE_NAME, f[1]) end
       error(message, 0)
     end
   end)
@@ -1833,7 +1851,7 @@ return {
         log(ERROR, "Improved Siegeengines: " .. group .. " settings must be a table.")
       end
     end
-    bind.readAILogic()
+    bind.readAIFields()
     local lift = number(config, "towers", "passenger_lift", -40, 80)
     local slow = setting(config, "towers", "passenger_slow")
     O.catapults = setting(config, "catapults", "enabled")
@@ -1851,6 +1869,7 @@ return {
     O.aiPassengers = setting(config, "towers", "ai_passengers")
     O.shields = setting(config, "shields", "enabled")
     O.engineers = setting(config, "tents", "engineers")
+    O.homeCrews = O.engineers and setting(config, "tents", "defensive_crews")
     O.log = setting(config, "diagnostics", "log")
     O.oilAim = setting(config, "oil", "aim")
     O.oilSpread = setting(config, "oil", "spread")
@@ -1931,8 +1950,8 @@ return {
     log(INFO, string.format("%s: catapults %s, shooting on the way %s (fire ballistas %s), other enemies %s, "
       .. "scatter %s, destroyed targets dropped %s, "
       .. "tent spots %s, tents by range %s "
-      .. "(up to %d tiles short), engineers into tents %s, tower docking %s, tower crew %s, tower orders %s, "
-      .. "shields %s",
+      .. "(up to %d tiles short), engineers into tents %s, defensive crews %s, tower docking %s, tower crew %s, "
+      .. "tower orders %s, shields %s",
       MODULE_NAME, word(O.catapults, state.catapults), word(O.onTheWay, state.walking),
       word(O.onTheWay, state.ballistas),
       O.otherEnemies and "on" or "off",
@@ -1940,7 +1959,9 @@ return {
       word(O.standing, state.standing),
       word(O.freeSpots, state.tents),
       word(O.tentRange, state.tents), O.variation,
-      word(setting(config, "tents", "engineers"), state.engineers), word(O.dock, state.dock),
+      word(setting(config, "tents", "engineers"), state.engineers),
+      word(setting(config, "tents", "engineers") and setting(config, "tents", "defensive_crews"),
+        state.engineers and O.homeCrews), word(O.dock, state.dock),
       word(setting(config, "towers", "crew"), O.towerCrew),
       word(setting(config, "towers", "orders"), state.towers), word(setting(config, "shields", "enabled"),
         O.shields and state.commands)))

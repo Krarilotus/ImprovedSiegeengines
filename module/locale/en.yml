@@ -22,6 +22,8 @@ oil_spread_details: Poured oil spreads the fire across nearby ground.
 shields_enabled: AI shields stay with their own troops
 shields_enabled_details: AI shields follow friendly troops to protect them.
 tags.behavior: Behavior
+tents_defensive_crews: Engineers man defensive engines
+tents_defensive_crews_details: Each turn, idle AI engineers man every engine at home, on towers too, and the AI recruits more when too few are free.
 tents_engineers: Let engineers enter tents and man engines
 tents_engineers_details: Assigned AI engineers reach and enter their siege tents, and idle engineers man engines built short of crew.
 tents_free: Reuse clear siege tent sites

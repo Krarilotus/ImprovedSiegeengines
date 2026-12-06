@@ -67,8 +67,9 @@ the crews are decided anew on each turn of the attacking AI. As many engines as 
 full crew, the smallest first, with the engineers of engines that can't be crewed yet if needed;
 an engine whose crew is complete keeps it. Engineers holding the order to man a waiting engine they
 can walk to are not sent to tents. Engineers nearer home than any such engine stay home.
-Every turn the AI's home engineers man all its unmanned engines at home, mangonels and ballistas on
-towers included, and it recruits engineers when too few are free.
+With **Engineers man defensive engines**, every turn the AI's home engineers man all its unmanned
+engines at home, mangonels and ballistas on towers included, and it recruits engineers when too few
+are free.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
@@ -145,6 +146,8 @@ towers (orders, docking, AI passengers) get none of the module's AI parts. `true
 leaves that AI to the options above. Destroyed targets, freed tent spots, the tower crew rule,
 passengers and oil stay as the options set them for everyone; only the test that keeps a freed
 tent spot out of enemy reach follows the AI's setting.
+`ImprovedSiegeEngines_DefensiveCrews: false` keeps that AI's engines at home on the game's own
+crews even with **Engineers man defensive engines** on; without the field the option decides.
 
 Use Smarter Walls 1.0.16 or newer with this module. Smarter Walls used to do the diagonal
 docking; older versions change the same piece of the game and the two get in each other's way.

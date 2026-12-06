@@ -33,6 +33,7 @@ def scripts():
     out['riders_boardUnit'] = 'TARGETED = 1\n' + out['riders_aiBoard']
     out['riders_aiBoard'] = 'TARGETED = 0\n' + out['riders_aiBoard']
     out['commandBranchShield'] = 'SHIELD = 1\n' + out['commandBranch']
+    out['aiTurnHome'] = 'CREWS = 0x2000000\n' + out['aiTurn']
     return out
 
 def strip(script):

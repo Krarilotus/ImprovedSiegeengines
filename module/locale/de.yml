@@ -22,6 +22,8 @@ oil_spread_details: Ausgegossenes Pech trägt das Feuer auf den umliegenden Bode
 shields_enabled: KI-Schilde bleiben bei eigenen Truppen
 shields_enabled_details: KI-Schilde folgen verbündeten Truppen, um sie zu schützen.
 tags.behavior: Verhalten
+tents_defensive_crews: Ingenieure bemannen Verteidigungsgeräte
+tents_defensive_crews_details: In jedem Zug bemannen untätige KI-Ingenieure alle Geräte daheim, auch auf Türmen, und die KI rekrutiert weitere, wenn zu wenige frei sind.
 tents_engineers: Ingenieure Zelte betreten und Geräte bemannen lassen
 tents_engineers_details: Zugewiesene KI-Ingenieure erreichen und betreten ihre Belagerungszelte, und untätige Ingenieure bemannen Geräte ohne volle Besatzung.
 tents_free: Freie Belagerungszelt-Plätze wiederverwenden

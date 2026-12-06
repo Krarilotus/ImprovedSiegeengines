@@ -22,6 +22,8 @@ oil_spread_details: L’huile versée propage le feu au terrain voisin.
 shields_enabled: Les boucliers IA restent avec leurs troupes
 shields_enabled_details: Les boucliers IA suivent les troupes alliées pour les protéger.
 tags.behavior: Comportement
+tents_defensive_crews: Les ingénieurs manœuvrent les engins défensifs
+tents_defensive_crews_details: À chaque tour, les ingénieurs IA inactifs manœuvrent tous les engins au château, sur les tours aussi, et l'IA en recrute d'autres s'il y en a trop peu de libres.
 tents_engineers: Laisser les ingénieurs entrer dans les tentes et manœuvrer les engins
 tents_engineers_details: Les ingénieurs IA affectés atteignent leurs tentes de siège et y entrent, et les ingénieurs inactifs manœuvrent les engins construits sans équipage complet.
 tents_free: Réutiliser les emplacements libres de tentes de siège

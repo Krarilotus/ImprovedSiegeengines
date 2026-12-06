@@ -22,6 +22,8 @@ oil_spread_details: El aceite vertido propaga el fuego por el terreno cercano.
 shields_enabled: Los escudos de la IA permanecen con sus tropas
 shields_enabled_details: Los escudos de la IA siguen a las tropas aliadas para protegerlas.
 tags.behavior: Comportamiento
+tents_defensive_crews: Los ingenieros tripulan máquinas defensivas
+tents_defensive_crews_details: En cada turno, los ingenieros inactivos de la IA tripulan todas las máquinas en casa, también en las torres, y la IA recluta más cuando hay pocos libres.
 tents_engineers: Permitir que los ingenieros entren en las tiendas y tripulen máquinas
 tents_engineers_details: Los ingenieros asignados de la IA llegan y entran en sus tiendas de asedio, y los ingenieros inactivos tripulan máquinas construidas sin tripulación completa.
 tents_free: Reutilizar emplazamientos despejados de tiendas de asedio
