@@ -323,8 +323,7 @@ local TOWER_RADIUS = 100
 local TOWER_TESTS = 32
 local WIDE_STRIDE = 0x177BC
 
-local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, RAM = 59, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77,
-  TOWER_BALLISTA = 61 }
+local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, RAM = 59, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
 local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
 local UNIT_TYPES = 80
 
@@ -344,7 +343,7 @@ local RANGED_TROOPS = { [22] = true, [23] = true, [70] = true, [72] = true, [74]
 
 -- The projectile of each ranged unit type: its entry in the game's range table.
 local PROJECTILE = { [22] = 1, [23] = 7, [70] = 1, [72] = 0x21, [74] = 1, [76] = 0x22,
-  [39] = 2, [40] = 3, [41] = 4, [77] = 0x25, [61] = 0x14 }
+  [39] = 2, [40] = 3, [41] = 4, [77] = 0x25 }
 -- Melee troops that could hit a siege engine.
 local MELEE_THREATS = { 24, 25, 26, 27, 28, 37, 55, 71, 73, 75 }
 
@@ -1145,9 +1144,9 @@ function bind.readTeams()
   G.teams = G.teams or rd32(scan(AOB_TEAMS, "the team table") + TEAMS_OPERAND)
 end
 
--- Reach in tiles by unit type: G.range for every ranged unit, G.threatReach for the troops and
--- tower ballistas that could hit a siege engine (0 for the others). Filled once every module is
--- enabled, from Rebalancer's applied ranges or else the game's range table.
+-- Reach in tiles by unit type: G.range for every ranged unit, G.threatReach for the troops that
+-- could hit a siege engine (0 for the others). Filled once every module is enabled, from
+-- Rebalancer's applied ranges or else the game's range table.
 function bind.readRanges()
   if G.range then return end
   local purpose = "the unit ranges"
@@ -1161,7 +1160,6 @@ function bind.readRanges()
       wr32(G.range + kind * 4, applied and applied[kind] or rd32(ranges + projectile * 4))
     end
     for kind in pairs(RANGED_TROOPS) do wr32(G.threatReach + kind * 4, rd32(G.range + kind * 4)) end
-    wr32(G.threatReach + UT.TOWER_BALLISTA * 4, rd32(G.range + UT.TOWER_BALLISTA * 4))
     for _, kind in ipairs(MELEE_THREATS) do wr32(G.threatReach + kind * 4, MELEE_REACH) end
   end)
 end

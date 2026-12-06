@@ -686,12 +686,6 @@ templates.threats = [[
   movsx eax, word [esi + 0x8E]
   cmp eax, 79
   ja .next
-  ; a tower ballista (61) shoots only with its crew of two (UpdateBallista)
-  cmp eax, 61
-  jne .reach
-  cmp word [esi + 0x3B4], 2
-  jne .next
-.reach:
   mov eax, [TK + eax*4]
   test eax, eax
   jz .next
