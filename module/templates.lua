@@ -951,14 +951,16 @@ templates.distanceMap = [[
 -- tents go by range, and, for a siege engine's tent, the band of distances from the castle its
 -- tent should stand at: up to MARGIN short of a ranged engine's reach, from MARGIN beyond the
 -- archers' and crossbowmen's (22, 23) reach for an engine that walks to the wall. With tents by
--- range, [D+0x14C] = 1 for any siege engine's tent. Neither for an AI without this module's AI
--- logic (LOGIC by AI type): its tents go the game's own way.
+-- range, [D+0x14C] = 1 for any siege engine's tent. [D+0x6C] = 1 for an AI with this module's AI
+-- logic (LOGIC by AI type), the only one whose freed spots are tested against threats. None of this
+-- for an AI without it: its tents go the game's own way.
 templates.prepareTent = [[
   push ebx
   push esi
   push edi
   push ebp
   mov dword [D + 0x60], 0
+  mov dword [D + 0x6C], 0
   mov dword [D + 0x14C], 0
   mov eax, [esp + 0x14]
   test eax, eax
@@ -971,7 +973,11 @@ templates.prepareTent = [[
   jl .out
   cmp esi, 8
   jg .out
-  mov [D + 0x6C], esi
+  imul eax, esi, PSTRIDE
+  mov eax, [PLAYERS + eax + AITYPE]
+  cmp byte [LOGIC + eax], 0
+  je .out
+  mov dword [D + 0x6C], 1
   mov eax, [D + 0x04]
   or eax, [D + 0x08]
   jz .range
@@ -986,10 +992,6 @@ templates.prepareTent = [[
   call THREATLIST
 .range:
   cmp dword [D + 0x08], 0
-  je .out
-  imul eax, esi, 0x39F4
-  mov eax, [PLAYERS + eax + 0x2300]
-  cmp byte [LOGIC + eax], 0
   je .out
   mov eax, [esp + 0x18]
   xor ecx, ecx
@@ -1019,8 +1021,7 @@ templates.prepareTent = [[
   sub ebx, MARGIN
   cmp ebx, 3
   jl .out
-  mov eax, esi
-  imul eax, eax, 0x39F4
+  imul eax, esi, PSTRIDE
   mov eax, [PLAYERS + eax + 0x2BD8]
   cmp eax, 1
   jl .out
@@ -1095,10 +1096,11 @@ templates.prepareTent = [[
 ]]
 
 -- placeSiegeTentAtAttackAngle(tribe, type) and placeSiegeTentOrTunnelAtSuitableLocation(tribe,
--- type, kind, x), thiscall: try the narrow band, then the wide one, the first time only at sites
--- no threat in the list can reach ([D+0x148] = 1, skipped with an empty list); then the game's
--- own way with the free tile between tents, then without it ([D+0x144] = 1). A siege engine's
--- tent without a band ([D+0x14C]) first takes the game's own way only at sites no threat can reach.
+-- type, kind, x), thiscall: try the narrow band, then the wide one, only at sites no threat in the
+-- list can reach ([D+0x148] = 1, cleared with an empty list); then, with threats, the game's own
+-- way at such sites, with the free tile between tents and then without it ([D+0x144] = 1); last
+-- the game's own way at any site, with that tile and then without it. A siege engine's tent
+-- without a band ([D+0x14C]) starts at the game's own way at safe sites, any other tent at any site.
 -- ARGS is the argument count, ORIG the game's function with its first five bytes replayed.
 templates.tentWrapper = [[
   mov [D + 0x88], ecx
@@ -1113,10 +1115,7 @@ templates.tentWrapper = [[
   jne .bands
   and eax, [D + 0x14C]
   jz .native
-  call .try
-  test eax, eax
-  jnz .done
-  jmp .native
+  jmp .safe
 .bands:
   call .try
   test eax, eax
@@ -1128,16 +1127,18 @@ templates.tentWrapper = [[
   call .try
   test eax, eax
   jnz .done
-  cmp dword [D + 0x148], 0
-  je .banded
-  mov dword [D + 0x148], 0
-  mov eax, [D + 0x8C]
-  mov [D + 0x64], eax
-  mov eax, [D + 0x90]
-  mov [D + 0x68], eax
-  jmp .bands
-.banded:
   mov dword [D + 0x60], 0
+  cmp dword [D + 0x148], 0
+  je .native
+.safe:
+  call .try
+  test eax, eax
+  jnz .done
+  mov dword [D + 0x144], 1
+  call .try
+  test eax, eax
+  jnz .done
+  mov dword [D + 0x144], 0
 .native:
   mov dword [D + 0x148], 0
   call .try
@@ -1147,6 +1148,7 @@ templates.tentWrapper = [[
   call .try
 .done:
   mov dword [D + 0x60], 0
+  mov dword [D + 0x6C], 0
   mov dword [D + 0x144], 0
   mov dword [D + 0x148], 0
   ret ARGS*4
@@ -1168,8 +1170,9 @@ templates.tentOrig = [[
 
 -- algFindAttackAngle, a tent spot the search reached: eax = its index. Takes the place of the
 -- game's "never used" test (three == 0 and tribeID == 0). Every spot taken has a free 3x3 (the
--- test of the game's other tent search). FOUND is the game's je after it: ZF set takes the spot
--- through that branch, wherever another module points it.
+-- test of the game's other tent search). A freed spot is tested against threats only in a search
+-- for an AI with this module's AI logic ([D+0x6C]). FOUND is the game's je after it: ZF set takes
+-- the spot through that branch, wherever another module points it.
 templates.tentSpot = [[
   push eax
   push ebx
@@ -1196,6 +1199,8 @@ templates.tentSpot = [[
   cmp edx, [esi + TID + 4]
   je .reject
 .vacant:
+  cmp dword [D + 0x6C], 0
+  je .fresh
   mov eax, [esi + TID - 0x10]
   mov edx, [esi + TID - 0x0C]
   call SAFE

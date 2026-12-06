@@ -167,18 +167,23 @@ local INSTRUCTION_DESELECT = 0x1DC5        -- call deselectUnit
 local INSTRUCTION_UNSELECT = 0x1DDA        -- call clearOrDeselectUnitFromSelection
 
 -- Engineers for siege tents and engines. IDLE: the states the game's crew of idle engineers takes
--- (assignRequiredIdleEngineersToNewTribe), and 0. An engineer the order to man an engine (MAN)
--- sent walks in state TO_ENGINE with that engine in U.MAN_ENGINE, to a spot two tiles from it, and
--- keeps that engine when it stands idle. An unmanned engine waits in state WAITING and takes such
--- engineers up to BESIDE tiles away (nearer than 30 eighths of a tile). That crew code's calls
--- create a troop and add an engineer to it; the order to man an engine asks the engine's free seats.
+-- (assignRequiredIdleEngineersToNewTribe), and 0. An engineer sent into a tent walks in state
+-- TO_TENT. An engineer the order to man an engine (MAN) sent walks in state TO_ENGINE with that
+-- engine in U.MAN_ENGINE, to a spot two tiles from it, and keeps that engine when it stands idle. An unmanned engine waits in state WAITING and takes such
+-- engineers whose micro x and y are each nearer than BESIDE to its own and whose height
+-- (U.HEIGHT + U.BUILDING_HEIGHT) differs from its own by at most BESIDE_HEIGHT (ram 0x545D9B,
+-- 0x545DF1; catapult 0x5687B9, 0x568811; trebuchet 0x56994A, 0x5699A4; Extreme 0x5461BB, 0x546211,
+-- 0x568BD9, 0x568C31, 0x569D6A, 0x569DC4). That crew code's calls create a troop and add an
+-- engineer to it; the order to man an engine asks the engine's free seats.
 local CREWING = {
   IDLE = { [0] = true, [1] = true, [2] = true, [0x69] = true },
   TO_ENGINE = 0x65,
   FROM_TENT = 0x6D,
   MAN = 0x10,
   WAITING = 6,
-  BESIDE = 3,
+  TO_TENT = 8,
+  BESIDE = 30,
+  BESIDE_HEIGHT = 16,
   AOB_ENGINEER_CREW = "8B 44 24 04 55 57 50 B9 ? ? ? ? E8 ? ? ? ? BF 01 00 00 00 39 3D ? ? ? ? 8B E8 0F 8E",
   CREW_CREATE = 0x0C,                    -- call createTribeForPlayer
   CREW_ADD = 0xB1,                       -- call addUnitToTribe
@@ -303,7 +308,7 @@ local FB = {
 ---------------------------------------------------------------------------------------
 
 local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98, TARGET_UID = 0xA0,
-  X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
+  MICRO_X = 0xB6, MICRO_Y = 0xB8, HEIGHT = 0xBA, BUILDING_HEIGHT = 0xBC, X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
   TILE = 0xD4, DYING = 0x2A0, ORDER_STATE = 0x2C0, TRIBE = 0x2D8, TARGET = 0x336,
   TARGETING = 0x39C, WALL_TILE = 0x3A8, DOCK_TILE = 0x3B8, SIEGE_BYTE = 0x3FE, WALL_X = 0x3E8,
   MAN_ENGINE = 0x39E, WALL_Y = 0x3EA, CREW = 0x3B4, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
@@ -363,7 +368,6 @@ local MELEE_THREATS = { 24, 25, 26, 27, 28, 37, 55, 71, 73, 75 }
 local FORTIFICATIONS = { 45, 46, 47, 48, 49, 60, 61, 74, 75, 76, 77, 78 }
 
 local ORDER_WALL, STATE_TO_WALL, STATE_DOCKING = 0x17, 0x65, 8
-local STATE_TO_TENT = 8
 local ENGINEER_RADIUS = 60       -- idle engineers this close to a tent may be sent into it
 local STUCK_ROUNDS = 3           -- AI rounds an engineer may stand still on its way to a tent
 local KIND_TOWER_WALLS = 0x414
@@ -835,6 +839,12 @@ end
 
 local function buildingAt(index) return G.buildings + index * B.STRIDE end
 
+-- The unit at `a` can walk to `tile`: the game's area test, as its tower docking search calls it.
+local function reaches(player, a, tile)
+  local to, from = s16(G.area + 2 * tile), s16(G.area + 2 * rd32(a + U.TILE))
+  return F.navigate(G.pathFinder, player, to, from, 0) ~= 0
+end
+
 -- Send an engineer into a siege building the way the game's own order does: the entrance test
 -- first (it moves a blocked entrance to a free side), then the way there, then the walk. The
 -- tent order is written only once the game accepted the walk. An engineer of the attack engineer
@@ -846,15 +856,13 @@ local function sendEngineer(unit, building, player)
   if ex < 0 or ey < 0 or ex >= 400 or ey >= 400 or byte(G.valid + ey * 400 + ex) == 0 then
     return false
   end
-  local entry = rd32(G.rows + 12 * ey) + ex
-  local to, from = s16(G.area + 2 * entry), s16(G.area + 2 * rd32(a + U.TILE))
-  if F.navigate(G.pathFinder, player, to, from, 0) == 0 then return false end
+  if not reaches(player, a, rd32(G.rows + 12 * ey) + ex) then return false end
   if F.setDestination(G.unitsState, unit, ex, ey, 0) == 0 then return false end
   local tribe = s16(a + U.TRIBE)
   if tribe > 0 and tribe == slotTribe(player, SLOT_ENGINEERS) then F.leaveTribe(G.tribes, unit, tribe) end
   wr16(a + U.TARGET, building)
   wr32(a + U.TARGET_UID, rd32(ba + B.UID))
-  wr16(a + U.ORDER_STATE, STATE_TO_TENT)
+  wr16(a + U.ORDER_STATE, CREWING.TO_TENT)
   wr16(a + U.DEPOSIT, 0)
   F.deselect(G.unitsState, unit)
   F.unselect(G.unitsState, player, unit, 0)
@@ -863,16 +871,18 @@ end
 
 local onTheWay = {}      -- engineer -> { x, y, rounds } while it walks to a tent
 
--- The engineer at `a` holds the order to man an engine that waits for its crew (state WAITING).
-local function holdsWaiting(a)
+-- The engineer at `a` holds the order to man an engine that waits for its crew (state WAITING)
+-- and can walk to it.
+local function holdsWaiting(a, player)
   local engine = s16(a + U.MAN_ENGINE)
-  return u16(a + U.TARGETING) == CREWING.MAN and unitAlive(engine)
-    and u16(unitAt(engine) + U.ORDER_STATE) == CREWING.WAITING
+  if u16(a + U.TARGETING) ~= CREWING.MAN or not unitAlive(engine) then return false end
+  local e = unitAt(engine)
+  return u16(e + U.ORDER_STATE) == CREWING.WAITING and reaches(player, a, rd32(e + U.TILE))
 end
 
 -- The attack engineer troop stays with the game's assault batch: the batch crews its tents from
 -- that troop and counts its members as free engineers. Engineers holding the order to man a
--- waiting engine stay with it.
+-- waiting engine they can walk to stay with it.
 local function commandEngineers(player, units)
   local count = math.min(rd32(G.tlist), 255)
   if count == 0 or #units.engineers == 0 then return end
@@ -891,11 +901,11 @@ local function commandEngineers(player, units)
       local mine, idle = {}, {}
       for _, engineer in ipairs(units.engineers) do
         local a = unitAt(engineer)
-        if not taken[engineer] and not holdsWaiting(a) then
+        if not taken[engineer] and not holdsWaiting(a, player) then
           local state = u16(a + U.ORDER_STATE)
           local ours = s16(a + U.TARGET) == building and rd32(a + U.TARGET_UID) == uid
           local x, y = s16(a + U.X), s16(a + U.Y)
-          if state == STATE_TO_TENT and ours then
+          if state == CREWING.TO_TENT and ours then
             -- on its way: it counts, unless it has stood still for a while (a way that closed)
             local seen = onTheWay[engineer]
             if seen and seen.x == x and seen.y == y then
@@ -937,12 +947,13 @@ end
 -- The order to man an engine sends no more than the engine's free seats and takes each engineer it
 -- sends out of the troop (0x529C1F).
 -- Each turn of an attacking AI its waiting engines with free seats are crewed with that order. An
--- engine keeps the engineers on their way to it or beside it. The pool is every other idle attack
--- engineer, in any troop, but the ones holding the order for another waiting engine and the ones
--- nearer their own keep than any waiting engine (the AI's reserve for its next attack). Engines are
--- taken in order of the fewest missing, the bigger first, while the pool and all their engineers
--- make up their crews; the engines left over give theirs to them, the nearest first. The first
--- engine left over gathers the rest of the pool.
+-- engine keeps the engineers on their way to it or beside it by its boarding test. The pool is
+-- every other idle attack engineer, in any troop, but the ones holding the order for another
+-- waiting engine they can walk to and the ones nearer their own keep than any waiting engine (the
+-- AI's reserve for its next attack). Engines with their whole crew keep it; then the most engines
+-- are completed: the fewest seats first, then the fewest missing, then by unit, while the pool and
+-- all their engineers make up their crews. The engines left over give theirs to them, the nearest
+-- that can walk there first. The first engine left over gathers the rest of the pool.
 local function crewEngines(player, units)
   local function manEngine(s, sent)
     local troop = F.createTribe(G.tribes, player)
@@ -964,10 +975,17 @@ local function crewEngines(player, units)
     if seats > 0 and u16(unitAt(engine) + U.ORDER_STATE) == CREWING.WAITING then
       local e = unitAt(engine)
       waiting[#waiting + 1] = engine
-      short[engine] = { engine = engine, seats = seats, x = s16(e + U.X), y = s16(e + U.Y), crew = {} }
+      short[engine] = { engine = engine, seats = seats, x = s16(e + U.X), y = s16(e + U.Y),
+        tile = rd32(e + U.TILE), crew = {} }
     end
   end
   if #waiting == 0 then return end
+  local function beside(a, e)
+    local height = s16(a + U.HEIGHT) + s16(a + U.BUILDING_HEIGHT) - s16(e + U.HEIGHT) - s16(e + U.BUILDING_HEIGHT)
+    return math.abs(s16(a + U.MICRO_X) - s16(e + U.MICRO_X)) < CREWING.BESIDE
+      and math.abs(s16(a + U.MICRO_Y) - s16(e + U.MICRO_Y)) < CREWING.BESIDE
+      and math.abs(height) <= CREWING.BESIDE_HEIGHT
+  end
   local kx, ky = keepAt(player)
   local function attacking(x, y)
     if not kx then return true end
@@ -986,16 +1004,17 @@ local function crewEngines(player, units)
     local s = u16(a + U.TARGETING) == CREWING.MAN and short[s16(a + U.MAN_ENGINE)]
     local idle = CREWING.IDLE[state] and s16(a + U.BEHAVIOUR) == 10
     if s and #s.crew < s.seats and (state == CREWING.TO_ENGINE or state == CREWING.FROM_TENT
-        or idle and math.max(math.abs(x - s.x), math.abs(y - s.y)) <= CREWING.BESIDE) then
+        or idle and beside(a, unitAt(s.engine))) then
       s.crew[#s.crew + 1] = { engineer, tribe, x, y }
-    elseif idle and (s or not holdsWaiting(a)) and attacking(x, y) then
+    elseif idle and (s or not holdsWaiting(a, player)) and attacking(x, y) then
       pool[#pool + 1] = { engineer, tribe, x, y }
     end
   end
   local function missing(engine) return short[engine].seats - #short[engine].crew end
   table.sort(waiting, function(p, q)
+    if (missing(p) == 0) ~= (missing(q) == 0) then return missing(p) == 0 end
+    if short[p].seats ~= short[q].seats then return short[p].seats < short[q].seats end
     if missing(p) ~= missing(q) then return missing(p) < missing(q) end
-    if short[p].seats ~= short[q].seats then return short[p].seats > short[q].seats end
     return p < q
   end)
   local budget = #pool
@@ -1031,11 +1050,14 @@ local function crewEngines(player, units)
         return p[3] < q[3]
       end)
       local sent = {}
-      for k = 1, math.min(need, #near) do
-        sent[k] = near[k][1]
-        given[sent[k][1]] = true
+      for _, p in ipairs(near) do
+        if #sent == need then break end
+        if reaches(player, unitAt(p[1][1]), s.tile) then
+          sent[#sent + 1] = p[1]
+          given[p[1][1]] = true
+        end
       end
-      manEngine(s, sent)
+      if #sent > 0 then manEngine(s, sent) end
     end
   end
   local s = rest[1]
@@ -1045,7 +1067,7 @@ local function crewEngines(player, units)
       if not given[f[1]] then free = free - 1 end
     end
     for _, f in ipairs(pool) do
-      if not given[f[1]] and #sent < free then sent[#sent + 1] = f end
+      if not given[f[1]] and #sent < free and reaches(player, unitAt(f[1]), s.tile) then sent[#sent + 1] = f end
     end
     if #sent > 0 then manEngine(s, sent) end
   end
@@ -1380,6 +1402,7 @@ local function enableTents()
 
   local v = values({ TK = G.threatReach, DIST = dist, THREATS = threats,
     SEEDS = core.allocate(4 * 400 * 400, true), MAXTHREATS = MAX_THREATS, MARGIN = TENT_MARGIN,
+    PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE,
     ENG_UT = operand(engineers, ENGINEERS_UNIT_TYPES, "the siege engine types"),
     ENG_BT = operand(engineers, ENGINEERS_TENT_TYPES, "the siege tent types"),
     THREE = three, TID = tribeId, FOUND = find + SPOT_FOUND[1], CONTINUE = find + SPOT_FOUND[1] + 6,

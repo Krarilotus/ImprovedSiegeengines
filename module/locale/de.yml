@@ -27,8 +27,8 @@ tents_engineers_details: Zugewiesene KI-Ingenieure erreichen und betreten ihre B
 tents_free: Freie Belagerungszelt-Plätze wiederverwenden
 tents_free_details: Die KI kann neue Belagerungszelte auf nutzbaren, geräumten Plätzen errichten.
 tents_group: KI-Belagerungszelte
-tents_range: Fernkampf-Belagerungszelte in Schussreichweite bauen
-tents_range_details: Die KI stellt die Zelte für Katapulte, Triboke und Feuerballisten so auf, dass die Geräte ihr Ziel treffen können.
+tents_range: Belagerungszelte nach Abstand zur Burg bauen
+tents_range_details: Die KI stellt die Zelte für Katapulte, Triboke und Feuerballisten in Schussreichweite des Ziels auf, die für Rammböcke, Belagerungstürme und Schilde knapp außerhalb der Reichweite der Bogenschützen.
 towers_ai_passengers: KI besetzt Belagerungstürme mit Fernkämpfern
 towers_ai_passengers_details: KI-Belagerungstürme können Fernkämpfer an Bord nehmen.
 towers_crew: Belagerungstürme warten auf ihre Besatzung

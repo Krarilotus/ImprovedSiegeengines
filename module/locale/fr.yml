@@ -27,8 +27,8 @@ tents_engineers_details: Les ingénieurs IA affectés atteignent leurs tentes de
 tents_free: Réutiliser les emplacements libres de tentes de siège
 tents_free_details: L’IA peut bâtir de nouvelles tentes de siège sur les emplacements libérés.
 tents_group: Tentes de siège IA
-tents_range: Placer les tentes de siège à distance à portée de tir
-tents_range_details: L’IA place les tentes des catapultes, trébuchets et balistes incendiaires à une distance qui permet à ces engins d’atteindre leur cible.
+tents_range: Placer les tentes de siège selon la distance au château
+tents_range_details: L’IA place les tentes des catapultes, trébuchets et balistes incendiaires à portée de la cible, et celles des béliers, tours de siège et boucliers juste hors de portée des archers.
 towers_ai_passengers: L’IA embarque des unités à distance dans ses tours de siège
 towers_ai_passengers_details: Les tours de siège IA peuvent embarquer des unités à distance.
 towers_crew: Les tours de siège attendent leur équipage
