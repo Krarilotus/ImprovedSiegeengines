@@ -25,9 +25,10 @@
      once its troop is gone, nothing stands on it and no enemy that could hit an engine there
      is in reach. Tents for catapults, trebuchets and fire ballistas go where the engine can
      reach the castle: 0 to `variation` tiles short of its range from the castle's walls and
-     towers, picked a bit differently for each tent. Every tent keeps a free tile to the next
-     siege tent, so no tent stands on another's entrance, unless there is no other site. A tent
-     spot is offered only while its 3x3 is free.
+     towers, picked a bit differently for each tent. Tents for rams, siege towers and shields go
+     6 to 6 + `variation` tiles beyond archer and crossbow reach. Every tent keeps a free tile to
+     the next siege tent, so no tent stands on another's entrance, unless there is no other site.
+     A tent spot is offered only while its 3x3 is free.
 
   3. Siege towers. A tower docks where the game would, else with its corner against a
      diagonal wall, else at the same wall up to three tiles along. The AI no longer waits for
@@ -167,14 +168,17 @@ local INSTRUCTION_UNSELECT = 0x1DDA        -- call clearOrDeselectUnitFromSelect
 -- (assignRequiredIdleEngineersToNewTribe), and 0. An engineer the order to man an engine (MAN)
 -- sent walks in state TO_ENGINE with that engine in U.MAN_ENGINE, to a spot two tiles from it, and
 -- keeps that engine when it stands idle. An unmanned engine waits in state WAITING and takes such
--- engineers up to BESIDE tiles away (nearer than 30 eighths of a tile). That crew code's calls
--- create a troop and add an engineer to it; the order to man an engine asks the engine's free seats.
+-- engineers up to BESIDE tiles away (nearer than 30 eighths of a tile). The AI's round orders its
+-- rams on (assignAttackTargetsForTribe), unmanned ones too, which puts them in state ORDERED
+-- before this module's part of the round. That crew code's calls create a troop and add an
+-- engineer to it; the order to man an engine asks the engine's free seats.
 local CREWING = {
   IDLE = { [0] = true, [1] = true, [2] = true, [0x69] = true },
   TO_ENGINE = 0x65,
   FROM_TENT = 0x6D,
   MAN = 0x10,
   WAITING = 6,
+  ORDERED = 0x65,
   BESIDE = 3,
   AOB_ENGINEER_CREW = "8B 44 24 04 55 57 50 B9 ? ? ? ? E8 ? ? ? ? BF 01 00 00 00 39 3D ? ? ? ? 8B E8 0F 8E",
   CREW_CREATE = 0x0C,                    -- call createTribeForPlayer
@@ -317,8 +321,8 @@ local MELEE_REACH = 10
 local CIVILIAN_PENALTY = 0x1000000
 -- Added for a wall or building of another enemy than the besieged player: his come first.
 local OTHER_PENALTY = 0x2000000
--- A ranged engine's tent stands this many tiles inside its reach: the tent's own 3x3 and the
--- tile or two the engine rolls out beside it, so even the far end of the band is in range.
+-- A ranged engine's tent stands this many tiles inside its reach, and a tent this many tiles
+-- beyond an enemy's: the tent's own 3x3 and the tile or two the engine rolls out beside it.
 local TENT_MARGIN = 6
 local TOWER_RADIUS = 100
 local TOWER_TESTS = 32
@@ -922,12 +926,14 @@ end
 -- (0x41F524). A waiting engine takes its engineers only all at once, when its whole crew with that
 -- order stands beside it (0x545E33), in any order state. The order to man an engine sends no more
 -- than the engine's free seats and takes each engineer it sends out of the troop (0x529C1F).
--- Each AI round the attacking army's waiting engines are crewed with that order. An engine keeps
--- the engineers on their way to it or beside it. The pool is every other idle attack engineer, in
--- any troop, but the ones holding the order for another engine that waits. Engines are taken in
--- order of the fewest missing while the pool and all their engineers make up their crews; the
--- engines left over give theirs to them, the nearest first. The first engine left over gathers
--- the rest of the pool. A tower or ram is crewed only while it stands. Returns the engineers
+-- Each AI round the attacking army's waiting engines are crewed with that order. An engine waits
+-- while it has free seats and stands in state WAITING, or stands unmanned in state ORDERED: this
+-- round runs after the AI's orders. An engine keeps the engineers on their way to it or beside it.
+-- The pool is every other idle attack engineer, in any troop, but the ones holding the order for
+-- another engine that waits and the ones nearer their own keep than any waiting engine (the AI's
+-- reserve for its next attack). Engines are taken in order of the fewest missing while the pool
+-- and all their engineers make up their crews; the engines left over give theirs to them, the
+-- nearest first. The first engine left over gathers the rest of the pool. Returns the engineers
 -- crewing an engine.
 local function crewEngines(player, units)
   local function manEngine(s, sent)
@@ -944,17 +950,33 @@ local function crewEngines(player, units)
     diag("player %d: %d engineers sent to man engine %d", player, #sent, s.engine)
   end
 
+  local function waits(engine)
+    local e = unitAt(engine)
+    local state = u16(e + U.ORDER_STATE)
+    return state == CREWING.WAITING or state == CREWING.ORDERED and u16(e + U.CREW) == 0
+  end
+
   local claimed = {}
   local waiting, short = {}, {}
   for _, engine in ipairs(units.assault) do
     local e = unitAt(engine)
     local seats = F.seats(G.unitsState, engine)
-    if seats > 0 and u16(e + U.ORDER_STATE) == CREWING.WAITING then
+    if seats > 0 and waits(engine) then
       waiting[#waiting + 1] = engine
       short[engine] = { engine = engine, seats = seats, x = s16(e + U.X), y = s16(e + U.Y), crew = {} }
     end
   end
   if #waiting == 0 then return claimed end
+  local kx, ky = keepAt(player)
+  local function attacking(x, y)
+    if not kx then return true end
+    local home = (x - kx) * (x - kx) + (y - ky) * (y - ky)
+    for _, engine in ipairs(waiting) do
+      local s = short[engine]
+      if (x - s.x) * (x - s.x) + (y - s.y) * (y - s.y) <= home then return true end
+    end
+    return false
+  end
   local pool = {}
   for _, engineer in ipairs(units.engineers) do
     local a = unitAt(engineer)
@@ -966,8 +988,7 @@ local function crewEngines(player, units)
     if s and #s.crew < s.seats and (state == CREWING.TO_ENGINE or state == CREWING.FROM_TENT
         or idle and math.max(math.abs(x - s.x), math.abs(y - s.y)) <= CREWING.BESIDE) then
       s.crew[#s.crew + 1] = { engineer, tribe, x, y }
-    elseif idle and (s or not (man and unitAlive(man)
-        and u16(unitAt(man) + U.ORDER_STATE) == CREWING.WAITING)) then
+    elseif idle and (s or not (man and unitAlive(man) and waits(man))) and attacking(x, y) then
       pool[#pool + 1] = { engineer, tribe, x, y }
     end
   end

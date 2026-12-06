@@ -657,7 +657,8 @@ templates.catapultSearch = [[
 ---------------------------------------------------------------------------------------
 
 -- Enemy troops that could hit a siege engine, for the tribe owner in [D+0x80]: x, y and the
--- squared reach, 12 bytes each. TK[type] is the reach in tiles, 0 for no threat.
+-- square of the reach plus MARGIN (the tent's 3x3 and the engine and crew beside it), 12 bytes
+-- each. TK[type] is the reach in tiles, 0 for no threat.
 templates.threats = [[
   push ebx
   push esi
@@ -690,6 +691,7 @@ templates.threats = [[
   mov eax, [TK + eax*4]
   test eax, eax
   jz .next
+  add eax, MARGIN
   imul eax, eax
   cmp edi, MAXTHREATS
   jge .done
@@ -937,8 +939,10 @@ templates.distanceMap = [[
 ]]
 
 -- prepareTent(tribe, buildingType), stdcall: builds the threat list when spots are freed or
--- tents go by range, and, for a ranged engine's tent, the band of distances from the castle its
--- tent should stand at. With tents by range, [D+0x14C] = 1 for any siege engine's tent.
+-- tents go by range, and, for a siege engine's tent, the band of distances from the castle its
+-- tent should stand at: up to MARGIN short of a ranged engine's reach, from MARGIN beyond the
+-- archers' and crossbowmen's (22, 23) reach for an engine that walks to the wall. With tents by
+-- range, [D+0x14C] = 1 for any siege engine's tent.
 templates.prepareTent = [[
   push ebx
   push esi
@@ -988,6 +992,16 @@ templates.prepareTent = [[
   cmp eax, 79
   ja .out
   mov ebx, [RANGE + eax*4]
+  test ebx, ebx
+  jnz .reach
+  mov ebx, [RANGE + 22*4]
+  cmp ebx, [RANGE + 23*4]
+  jge .bow
+  mov ebx, [RANGE + 23*4]
+.bow:
+  add ebx, [D + 0x0C]
+  add ebx, MARGIN*2
+.reach:
   sub ebx, MARGIN
   cmp ebx, 3
   jl .out
@@ -1069,8 +1083,8 @@ templates.prepareTent = [[
 -- placeSiegeTentAtAttackAngle(tribe, type) and placeSiegeTentOrTunnelAtSuitableLocation(tribe,
 -- type, kind, x), thiscall: try the narrow band, then the wide one, the first time only at sites
 -- no threat in the list can reach ([D+0x148] = 1, skipped with an empty list); then the game's
--- own way with the free tile between tents, then without it ([D+0x144] = 1). Another siege
--- engine's tent ([D+0x14C]) first takes the game's own way only at sites no threat can reach.
+-- own way with the free tile between tents, then without it ([D+0x144] = 1). A siege engine's
+-- tent without a band ([D+0x14C]) first takes the game's own way only at sites no threat can reach.
 -- ARGS is the argument count, ORIG the game's function with its first five bytes replayed.
 templates.tentWrapper = [[
   mov [D + 0x88], ecx

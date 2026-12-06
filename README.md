@@ -52,9 +52,10 @@ far away in long games.
 **Tents for ranged engines go by range.** Catapult, trebuchet and fire ballista tents go where
 the engine can reach the castle: measured from the enemy's walls, towers and gatehouses, 0 to 10
 tiles (a setting) short of the engine's range, so it can hit things further inside too.
-Sites no enemy troop can reach, such as archers and crossbowmen on towers, come first; with none
-in range, the tent goes where it would go without them. Tower ballistas don't count. Ram, siege
-tower and shield tents also go to such a site first, near where the game would put them.
+Sites no enemy troop can reach, such as archers and crossbowmen on towers, come first, with 6
+tiles to spare; with none in range, the tent goes where it would go without them. Tower ballistas
+don't count. Ram, siege tower and shield tents go 6 tiles plus 0 to 10 (the same setting) beyond
+archer and crossbow reach of the castle, such a site first; the engine then walks to the wall.
 
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
@@ -62,7 +63,7 @@ engineers nearby filling in. A tent walled in completely gets its engineers as s
 opens. Catapults, trebuchets, fire ballistas, siege towers and rams their tents finished short of
 crew are crewed every AI round from the idle attack engineers, late arrivals included: the engines
 missing the fewest first, with the engineers of engines that can't be crewed yet if needed. Engineers
-crewing an engine are not sent to tents.
+crewing an engine are not sent to tents. Engineers nearer home than any such engine stay home.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
