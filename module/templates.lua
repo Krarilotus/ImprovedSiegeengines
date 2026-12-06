@@ -1860,7 +1860,8 @@ templates.towerCrew = [[
 -- walk. [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138]
 -- bit 0 with an engineer (ENGINEERS on) to send, bit 1 with an unmanned tower, ram or ranged engine
 -- of the attacking army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes
--- them). The flags are only ever set during the walk.
+-- them), bit 2 with an engine of no siege tent or a harassing one (0x16) waiting for its crew (order
+-- state 6). The flags are only ever set during the walk.
 templates.collect = [[
   push ebx
   push esi
@@ -1891,6 +1892,8 @@ templates.collect = [[
   je .ranged
   cmp eax, 77
   je .ranged
+  cmp eax, 61
+  je .ranged
   cmp eax, 59
   je .ranged
   cmp eax, 30
@@ -1900,6 +1903,15 @@ templates.collect = [[
 .tower:
   or dword [D + 0x134], TOWERS
 .ranged:
+  cmp word [esi + 0x2C0], 6
+  jne .attack
+  cmp byte [esi + 0x3FE], 3
+  jne .waits
+  cmp word [esi + 0x42A], 0x16
+  jne .attack
+.waits:
+  or dword [D + 0x138], 4
+.attack:
   cmp byte [esi + 0x3FE], 3
   jne .take
   cmp word [esi + 0x42A], 0x15
@@ -2002,12 +2014,14 @@ templates.commandEnd = [[
   ret 4
 ]]
 
--- updateAIPlayerState, each turn of an attack: clearOutdatedAITribes(player) (CLEAR, thiscall),
--- then lua crews the waiting engines of an AI with this module's AI logic (LOGIC by AI type) that
--- has an engineer and an unmanned engine of the attacking army.
-templates.attackTurn = [[
+-- A call of the AI's turn (ORIGINAL, thiscall, the player its argument), then lua crews the waiting
+-- engines of an AI with this module's AI logic (LOGIC by AI type) when COLLECT's flags hold WANT:
+-- updateAIPlayerState's clearOutdatedAITribes each turn of an attack, with an engineer and an
+-- unmanned engine of the attacking army (3); updateAIBehaviour's aiCreateSiegeUnits each turn of
+-- the AI, with an engine at home waiting for its crew (4).
+templates.aiTurn = [[
   push dword [esp + 4]
-  call CLEAR
+  call ORIGINAL
   pushad
   mov eax, [esp + 0x24]
   mov [D + 0x130], eax
@@ -2016,7 +2030,9 @@ templates.attackTurn = [[
   cmp byte [LOGIC + eax], 0
   je .done
   call COLLECT
-  cmp dword [D + 0x138], 3
+  mov eax, [D + 0x138]
+  and eax, WANT
+  cmp eax, WANT
   jne .done
   call LUA
 .done:

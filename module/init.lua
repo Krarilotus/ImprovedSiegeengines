@@ -197,6 +197,17 @@ local CREWING = {
   -- (a turn in state 6 starts that count again) and none in state 6.
   AOB_ATTACK_TURN = "56 8B CB E8 ? ? ? ? 8B 87 ? ? ? ? B9 01 00 00 00 3B C1 75",
   TURN_CALL = 0x03,
+  -- updateAIBehaviour, each turn of an AI: its call of aiCreateSiegeUnits(player). That function
+  -- builds the mangonels and ballistas on towers, trebuchets and fire ballistas of the AI's castle
+  -- plan, at most three of each (0x4D209B), and mans only those, one engine a turn, with idle home
+  -- engineers (assignRequiredIdleEngineersToNewTribe): order state FREE, neither attack (10) nor
+  -- harassing (HARASS) engineers, no oil duty (U.DUTY). Short of them it sets the AI's request
+  -- (RECRUIT) for aiRecruitEngineers, called next, to recruit one engineer.
+  AOB_HOME_TURN = "57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 57 8B CB E8 ? ? ? ? 39 3D ? ? ? ? 0F 85",
+  HOME_CALL = 0x03,
+  RECRUIT = { 0x305, { 0xC7, 0x81 } },   -- mov dword [ecx + request], 1
+  FREE = { [1] = true, [2] = true, [0x69] = true },
+  HARASS = 0x16,
 }
 
 -- UpdateEngineer: how many engineers a siege building needs.
@@ -306,7 +317,7 @@ local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98,
   X = 0xC4, Y = 0xC6, DEPOSIT = 0x388, CLOSEST_ENEMY = 0x2A6,
   TILE = 0xD4, DYING = 0x2A0, ORDER_STATE = 0x2C0, TRIBE = 0x2D8, TARGET = 0x336,
   TARGETING = 0x39C, WALL_TILE = 0x3A8, DOCK_TILE = 0x3B8, SIEGE_BYTE = 0x3FE, WALL_X = 0x3E8,
-  MAN_ENGINE = 0x39E, WALL_Y = 0x3EA, CREW = 0x3B4, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, STATE_OFFSET = 0x614 }
+  MAN_ENGINE = 0x39E, WALL_Y = 0x3EA, CREW = 0x3B4, COOLDOWN = 0x3BC, SIEGE_TARGET = 0x432, BEHAVIOUR = 0x42A, DUTY = 0x42E, STATE_OFFSET = 0x614 }
 local P = { STRIDE = 0x39F4, HAS_KEEP = 0x94, KEEP_TILE = 0x1E0, LORD = 0x21F8, LORD_UID = 0x21FC,
   AI_TYPE = 0x2300, ATTACKED = 0x2BD8,
   TRIBE_IDS = 0x310C, TRIBE_UIDS = 0x329C }
@@ -334,7 +345,8 @@ local TOWER_TESTS = 32
 local WIDE_STRIDE = 0x177BC
 
 local UT = { LORD = 55, ENGINEER = 30, SHIELD = 60, TOWER = 58, RAM = 59, CATAPULT = 39, TREBUCHET = 40, MANGONEL = 41, FIRE_BALLISTA = 77 }
-local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true }
+-- Catapult, trebuchet, mangonel, fire ballista and the tower ballista.
+local RANGED_ENGINES = { [39] = true, [40] = true, [41] = true, [77] = true, [61] = true }
 local UNIT_TYPES = 80
 
 -- Troop slots in the AI's attack troop list (aiTribeIDs).
@@ -595,7 +607,7 @@ local function attackEngine(index, player)
 end
 
 local function siegeUnits(player)
-  local found = { shields = {}, towers = {}, engines = {}, assault = {}, engineers = {},
+  local found = { shields = {}, towers = {}, engines = {}, assault = {}, engineers = {}, home = {},
     skipped = { notTent = 0, camp = 0, noTroop = 0, homeEngines = 0 } }
   for i = 1, math.min(rd32(G.list), 1023) do
     local index = rd32(G.list + 4 * i)
@@ -605,13 +617,15 @@ local function siegeUnits(player)
       if unitAlive(index) then found.engineers[#found.engineers + 1] = index end
     elseif RANGED_ENGINES[kind] then
       if unitAlive(index) then
-        if byte(a + U.SIEGE_BYTE) == 3 and u16(a + U.BEHAVIOUR) ~= 0x15 then
+        local tent = byte(a + U.SIEGE_BYTE) == 3
+        if tent and u16(a + U.BEHAVIOUR) ~= 0x15 then
           found.assault[#found.assault + 1] = index
         end
         if attackEngine(index, player) then
           found.engines[#found.engines + 1] = index
         else
           found.skipped.homeEngines = found.skipped.homeEngines + 1
+          if not tent or u16(a + U.BEHAVIOUR) == CREWING.HARASS then found.home[#found.home + 1] = index end
         end
       end
     elseif byte(a + U.SIEGE_BYTE) ~= 3 then
@@ -943,7 +957,11 @@ end
 -- taken in order of the fewest missing, the bigger first, while the pool and all their engineers
 -- make up their crews; the engines left over give theirs to them, the nearest first. The first
 -- engine left over gathers the rest of the pool.
-local function crewEngines(player, units)
+-- With `atHome`, each turn of the AI, the same rule crews its engines at home (not on the attack, from
+-- no siege tent or a harassing one) from the engineers the game itself takes for them
+-- (CREWING.FREE), each only to an engine it can walk to, as the game sends them. With fewer
+-- engineers than seats it sets the game's request for one more.
+local function crewEngines(player, units, atHome)
   local function manEngine(s, sent)
     local troop = F.createTribe(G.tribes, player)
     if troop <= 0 then return end
@@ -958,13 +976,15 @@ local function crewEngines(player, units)
     diag("player %d: %d engineers sent to man engine %d", player, #sent, s.engine)
   end
 
+  local function area(a) return s16(G.area + 2 * rd32(a + U.TILE)) end
   local waiting, short = {}, {}
-  for _, engine in ipairs(units.assault) do
+  for _, engine in ipairs(atHome and units.home or units.assault) do
     local seats = F.seats(G.unitsState, engine)
     if seats > 0 and u16(unitAt(engine) + U.ORDER_STATE) == CREWING.WAITING then
       local e = unitAt(engine)
       waiting[#waiting + 1] = engine
-      short[engine] = { engine = engine, seats = seats, x = s16(e + U.X), y = s16(e + U.Y), crew = {} }
+      short[engine] = { engine = engine, seats = seats, x = s16(e + U.X), y = s16(e + U.Y), crew = {},
+        area = atHome and area(e) }
     end
   end
   if #waiting == 0 then return end
@@ -984,13 +1004,18 @@ local function crewEngines(player, units)
     local state, tribe = u16(a + U.ORDER_STATE), s16(a + U.TRIBE)
     local x, y = s16(a + U.X), s16(a + U.Y)
     local s = u16(a + U.TARGETING) == CREWING.MAN and short[s16(a + U.MAN_ENGINE)]
-    local idle = CREWING.IDLE[state] and s16(a + U.BEHAVIOUR) == 10
+    local behaviour = s16(a + U.BEHAVIOUR)
+    local idle = CREWING.IDLE[state] and (atHome or behaviour == 10)
     if s and #s.crew < s.seats and (state == CREWING.TO_ENGINE or state == CREWING.FROM_TENT
         or idle and math.max(math.abs(x - s.x), math.abs(y - s.y)) <= CREWING.BESIDE) then
-      s.crew[#s.crew + 1] = { engineer, tribe, x, y }
-    elseif idle and (s or not holdsWaiting(a)) and attacking(x, y) then
-      pool[#pool + 1] = { engineer, tribe, x, y }
+      s.crew[#s.crew + 1] = { engineer, tribe, x, y, atHome and area(a) }
+    elseif idle and (s or not holdsWaiting(a)) and (atHome and CREWING.FREE[state] and behaviour ~= 10
+        and behaviour ~= CREWING.HARASS and u16(a + U.DUTY) == 0 or not atHome and attacking(x, y)) then
+      pool[#pool + 1] = { engineer, tribe, x, y, atHome and area(a) }
     end
+  end
+  local function reaches(f, s)
+    return not atHome or F.navigate(G.pathFinder, player, s.area, f[5], 0) ~= 0
   end
   local function missing(engine) return short[engine].seats - #short[engine].crew end
   table.sort(waiting, function(p, q)
@@ -998,6 +1023,11 @@ local function crewEngines(player, units)
     if short[p].seats ~= short[q].seats then return short[p].seats > short[q].seats end
     return p < q
   end)
+  if atHome then
+    local lacking = #pool
+    for _, engine in ipairs(waiting) do lacking = lacking - missing(engine) end
+    if lacking < 0 then wr32(G.players + player * P.STRIDE + G.recruit, 1) end
+  end
   local budget = #pool
   for _, engine in ipairs(waiting) do budget = budget + #short[engine].crew end
   local crewed, rest = {}, {}
@@ -1021,7 +1051,7 @@ local function crewEngines(player, units)
     if need > 0 then
       local near = {}
       for i, f in ipairs(donors) do
-        if not given[f[1]] then
+        if not given[f[1]] and reaches(f, s) then
           local dx, dy = f[3] - s.x, f[4] - s.y
           near[#near + 1] = { f, dx * dx + dy * dy, i }
         end
@@ -1045,7 +1075,7 @@ local function crewEngines(player, units)
       if not given[f[1]] then free = free - 1 end
     end
     for _, f in ipairs(pool) do
-      if not given[f[1]] and #sent < free then sent[#sent + 1] = f end
+      if not given[f[1]] and #sent < free and reaches(f, s) then sent[#sent + 1] = f end
     end
     if #sent > 0 then manEngine(s, sent) end
   end
@@ -1646,6 +1676,18 @@ local function enableCommands()
       F.navigate = core.exposeCode(callTarget(search + FREE_TILE_NAVIGATE[1], "the area test"), 5, 1)
     end)
   end
+  local turns = { { turn, clear, 3 } }
+  if O.engineers then
+    try("defensive engine crews", function()
+      local home = scan(CREWING.AOB_HOME_TURN, "the AI's turn") + CREWING.HOME_CALL
+      local create = callTarget(home, "the AI's turn")
+      G.recruit = operand(create, CREWING.RECRUIT, "the AI's request for an engineer") - G.players
+      if G.recruit <= 0 or G.recruit >= P.STRIDE then
+        error("the AI's request for an engineer is not where this module knows it", 0)
+      end
+      turns[2] = { home, create, 4 }
+    end)
+  end
 
   if O.towerOrders then
     O.towerOrders = try("siege tower orders", function()
@@ -1680,13 +1722,16 @@ local function enableCommands()
   local collectTents = assemble(templates.collectTents, values({ TLIST = G.tlist,
     BUILDINGS = G.buildings }))
   if O.engineers then
-    local crew = assemble(templates.attackTurn, { D = G.data, CLEAR = clear, COLLECT = collect,
-      LUA = luaFunction("the siege engine crews", function()
-        local player = rd32(G.data + 0x130)
-        if player >= 1 and player <= 8 then crewEngines(player, siegeUnits(player)) end
-      end), PLAYERS = G.players,
-      PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE, LOGIC = G.logic })
-    patch(turn, { 0xE8, core.itob(core.getRelativeAddress(turn, crew, -5)) }, 5)
+    for _, at in ipairs(turns) do
+      local home = at[3] == 4
+      local crew = assemble(templates.aiTurn, { D = G.data, ORIGINAL = at[2], WANT = at[3], COLLECT = collect,
+        LUA = luaFunction(home and "the defensive engine crews" or "the siege engine crews", function()
+          local player = rd32(G.data + 0x130)
+          if player >= 1 and player <= 8 then crewEngines(player, siegeUnits(player), home) end
+        end), PLAYERS = G.players,
+        PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE, LOGIC = G.logic })
+      patch(at[1], { 0xE8, core.itob(core.getRelativeAddress(at[1], crew, -5)) }, 5)
+    end
   end
   local lua = luaFunction("the shield, siege tower and engineer orders", onSiegeCommand)
   local logic = { PLAYERS = G.players, PSTRIDE = P.STRIDE, AITYPE = P.AI_TYPE, LOGIC = G.logic,

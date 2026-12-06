@@ -65,6 +65,8 @@ crew are crewed on every turn of the attacking AI from the idle attack engineers
 included: the engines missing the fewest first, with the engineers of engines that can't be crewed
 yet if needed. Engineers holding the order to man a waiting engine are not sent to tents. Engineers
 nearer home than any such engine stay home.
+Every turn the AI's home engineers man all its unmanned engines at home, mangonels and ballistas on
+towers included, and it recruits engineers when too few are free.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
