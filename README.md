@@ -53,9 +53,9 @@ far away in long games.
 the engine can reach the castle: measured from the enemy's walls, towers and gatehouses, 0 to 10
 tiles (a setting) short of the engine's range, so it can hit things further inside too.
 Sites no enemy troop can reach, such as archers and crossbowmen on towers, come first, with 6
-tiles to spare: in range if possible, else elsewhere; with none at all, the tent goes where it
-would go without them. Tower ballistas
-don't count. Ram, siege tower and shield tents go 6 tiles plus 0 to 10 (the same setting) beyond
+tiles to spare: in range if possible, else elsewhere; with none at all, in range, else where it
+would go without them. Tower ballistas don't count.
+Ram, siege tower and shield tents go 6 tiles plus 0 to 10 (the same setting) beyond
 archer and crossbow reach of the castle, such a site first; the engine then walks to the wall.
 
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
@@ -67,6 +67,8 @@ the crews are decided anew on each turn of the attacking AI. As many engines as 
 full crew, the smallest first, with the engineers of engines that can't be crewed yet if needed;
 an engine whose crew is complete keeps it. Engineers holding the order to man a waiting engine they
 can walk to are not sent to tents. Engineers nearer home than any such engine stay home.
+Every turn the AI's home engineers man all its unmanned engines at home, mangonels and ballistas on
+towers included, and it recruits engineers when too few are free.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.

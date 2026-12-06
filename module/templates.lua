@@ -951,9 +951,9 @@ templates.distanceMap = [[
 -- tents go by range, and, for a siege engine's tent, the band of distances from the castle its
 -- tent should stand at: up to MARGIN short of a ranged engine's reach, from MARGIN beyond the
 -- archers' and crossbowmen's (22, 23) reach for an engine that walks to the wall. With tents by
--- range, [D+0x14C] = 1 for any siege engine's tent. [D+0x6C] = 1 for an AI with this module's AI
--- logic (LOGIC by AI type), the only one whose freed spots are tested against threats. None of this
--- for an AI without it: its tents go the game's own way.
+-- range, [D+0x14C] bit 0 for any siege engine's tent, bit 1 for a ranged one. [D+0x6C] = 1 for an
+-- AI with this module's AI logic (LOGIC by AI type), the only one whose freed spots are tested
+-- against threats. None of this for an AI without it: its tents go the game's own way.
 templates.prepareTent = [[
   push ebx
   push esi
@@ -1009,7 +1009,10 @@ templates.prepareTent = [[
   ja .out
   mov ebx, [RANGE + eax*4]
   test ebx, ebx
-  jnz .reach
+  jz .walks
+  or dword [D + 0x14C], 2
+  jmp .reach
+.walks:
   mov ebx, [RANGE + 22*4]
   cmp ebx, [RANGE + 23*4]
   jge .bow
@@ -1098,9 +1101,10 @@ templates.prepareTent = [[
 -- placeSiegeTentAtAttackAngle(tribe, type) and placeSiegeTentOrTunnelAtSuitableLocation(tribe,
 -- type, kind, x), thiscall: try the narrow band, then the wide one, only at sites no threat in the
 -- list can reach ([D+0x148] = 1, cleared with an empty list); then, with threats, the game's own
--- way at such sites, with the free tile between tents and then without it ([D+0x144] = 1); last
--- the game's own way at any site, with that tile and then without it. A siege engine's tent
--- without a band ([D+0x14C]) starts at the game's own way at safe sites, any other tent at any site.
+-- way at such sites, with the free tile between tents and then without it ([D+0x144] = 1); then,
+-- for a ranged engine's tent with a band ([D+0x14C] bit 1), both bands at any site; last the
+-- game's own way at any site, with that tile and then without it. A siege engine's tent without a
+-- band starts at the game's own way at safe sites, any other tent at any site.
 -- ARGS is the argument count, ORIG the game's function with its first five bytes replayed.
 templates.tentWrapper = [[
   mov [D + 0x88], ecx
@@ -1115,6 +1119,7 @@ templates.tentWrapper = [[
   jne .bands
   and eax, [D + 0x14C]
   jz .native
+  and dword [D + 0x14C], 1
   jmp .safe
 .bands:
   call .try
@@ -1139,6 +1144,15 @@ templates.tentWrapper = [[
   test eax, eax
   jnz .done
   mov dword [D + 0x144], 0
+  btr dword [D + 0x14C], 1
+  jnc .native
+  mov dword [D + 0x148], 0
+  mov dword [D + 0x60], 1
+  mov eax, [D + 0x8C]
+  mov [D + 0x64], eax
+  mov eax, [D + 0x90]
+  mov [D + 0x68], eax
+  jmp .bands
 .native:
   mov dword [D + 0x148], 0
   call .try
@@ -1865,7 +1879,8 @@ templates.towerCrew = [[
 -- walk. [D+0x134] = 1 with a shield (SHIELDS on) or a siege tower (TOWERS on) to order, [D+0x138]
 -- bit 0 with an engineer (ENGINEERS on) to send, bit 1 with an unmanned tower, ram or ranged engine
 -- of the attacking army (siege byte 3, not in the siege camp, as disbandAIPlayerSiegeUnits takes
--- them). The flags are only ever set during the walk.
+-- them), bit 2 with an engine of no siege tent or a harassing one (0x16) waiting for its crew (order
+-- state 6). The flags are only ever set during the walk.
 templates.collect = [[
   push ebx
   push esi
@@ -1896,6 +1911,8 @@ templates.collect = [[
   je .ranged
   cmp eax, 77
   je .ranged
+  cmp eax, 61
+  je .ranged
   cmp eax, 59
   je .ranged
   cmp eax, 30
@@ -1905,6 +1922,15 @@ templates.collect = [[
 .tower:
   or dword [D + 0x134], TOWERS
 .ranged:
+  cmp word [esi + 0x2C0], 6
+  jne .attack
+  cmp byte [esi + 0x3FE], 3
+  jne .waits
+  cmp word [esi + 0x42A], 0x16
+  jne .attack
+.waits:
+  or dword [D + 0x138], 4
+.attack:
   cmp byte [esi + 0x3FE], 3
   jne .take
   cmp word [esi + 0x42A], 0x15
@@ -2007,12 +2033,14 @@ templates.commandEnd = [[
   ret 4
 ]]
 
--- updateAIPlayerState, each turn of an attack: clearOutdatedAITribes(player) (CLEAR, thiscall),
--- then lua crews the waiting engines of an AI with this module's AI logic (LOGIC by AI type) that
--- has an engineer and an unmanned engine of the attacking army.
-templates.attackTurn = [[
+-- A call of the AI's turn (ORIGINAL, thiscall, the player its argument), then lua crews the waiting
+-- engines of an AI with this module's AI logic (LOGIC by AI type) when COLLECT's flags hold WANT:
+-- updateAIPlayerState's clearOutdatedAITribes each turn of an attack, with an engineer and an
+-- unmanned engine of the attacking army (3); updateAIBehaviour's aiCreateSiegeUnits each turn of
+-- the AI, with an engine at home waiting for its crew (4).
+templates.aiTurn = [[
   push dword [esp + 4]
-  call CLEAR
+  call ORIGINAL
   pushad
   mov eax, [esp + 0x24]
   mov [D + 0x130], eax
@@ -2021,7 +2049,9 @@ templates.attackTurn = [[
   cmp byte [LOGIC + eax], 0
   je .done
   call COLLECT
-  cmp dword [D + 0x138], 3
+  mov eax, [D + 0x138]
+  and eax, WANT
+  cmp eax, WANT
   jne .done
   call LUA
 .done:

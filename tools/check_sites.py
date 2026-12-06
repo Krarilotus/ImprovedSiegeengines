@@ -151,6 +151,16 @@ def check(name, e):
     clear = call(turn, 'clearOutdatedAITribes')
     expect(clear, [0x8B, 0x44, 0x24, 0x04, 0x69, 0xC0], 'clearOutdatedAITribes prologue')
     print('         attack turn %X clearOutdatedAITribes %X' % (turn, clear))
+    home = scan('AOB_HOME_TURN') + NUM['HOME_CALL']
+    create = call(home, 'aiCreateSiegeUnits')
+    expect(create, [0x83, 0xEC, 0x30, 0x55, 0x89, 0x4C, 0x24, 0x14], 'aiCreateSiegeUnits prologue')
+    request = operand(create, 'RECRUIT')
+    recruit = call(home + 8, 'aiRecruitEngineers')
+    expect(recruit + 0x17, [0x83, 0xBE] + list(struct.pack('<I', request)) + [0x00], 'aiRecruitEngineers request')
+    players = operand(cmd, 'CMD_TRIBE_IDS') - 0x310C
+    need(0 < request - players < 0x39F4, name + ' AI request in the player block')
+    print('         AI turn %X aiCreateSiegeUnits %X request +%X aiRecruitEngineers %X' % (home, create,
+          request - players, recruit))
     free = scan('AOB_FREE_TILE', NUM['FREE_TILE_START'])
     expect(free, BYTES['FREE_TILE_PROLOGUE'], 'FREE_TILE_PROLOGUE')
     operand(free, 'FREE_TILE_PF'); call(free + SITE['FREE_TILE_NAVIGATE'][0], 'navigate')
