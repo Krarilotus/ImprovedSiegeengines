@@ -60,7 +60,7 @@ local DEFAULTS = {
   catapults = { enabled = false, on_the_way = false, other_enemies = false, scatter = 100,
     drop_destroyed = false },
   tents = { free = false, range = false, variation = 10, engineers = false, defensive_crews = false },
-  towers = { dock = false, orders = false, crew = false, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false },
+  towers = { dock = false, orders = false, crew = false, pits = true, pit_damage = 10, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false },
   shields = { enabled = false },
   oil = { aim = false, spread = false, amount = 41, damage = false },
   diagnostics = { log = false },
@@ -158,6 +158,7 @@ local FREE_TILE_PROLOGUE = { 0x83, 0xEC, 0x10, 0x53, 0x55, 0x8B, 0x6C, 0x24, 0x1
 local FREE_TILE_SIZE = 9
 local FREE_TILE_PF = { 0x5A, { 0xB9 } }
 local FREE_TILE_NAVIGATE = { 0x67, { 0xE8 } }
+
 
 -- giveTribeAnInstruction, sending engineers into a siege building: its entrance test (which moves
 -- a blocked entrance), and the two calls that take the engineer out of the selection.
@@ -330,7 +331,7 @@ local T = { OWNER = 0x2C, UID = 0x34, STATE = 0x40, LEADER = 0x5A }
 local MAP = { HEIGHT = 0x29FA30, FLAGS = 0x165160, WALL_OWNER = 0x2C6E50, AREA = 0x363ED0, Y_OF_TILE = 0x742B90,
   ROWS = 0x8A40F8, VALID = 0x71BA90, BUILDINGS = 0x2029B0, UNITS = 0x23D7E0 }
 local B = { STRIDE = 0x32C, STATE = 0xD0, TYPE = 0xD2, OWNER = 0xD6, UID = 0xD8, X = 0xEE, Y = 0xF0,
-  MAX_HEALTH = 0x10E, SIZE = 0xF8,
+  MAX_HEALTH = 0x10E, SIZE = 0xF8, RUBBLE = 0xC4,
   ENTRY_X = 0xFE, ENTRY_Y = 0x100, WORKERS = 0x19A, STATE_OFFSET = 0x14 }
 
 local TILES = 0x13A10
@@ -1474,6 +1475,46 @@ local function enableTents()
   })
 end
 
+-- Killing pits under a docking siege tower: removed before the tower is placed, and the tower loses
+-- pit_damage percent of its full health for each (it keeps at least 1).
+function bind.enablePits(damage)
+  -- UpdateSiegeTower, a tower that has stopped at its wall: it leaves its troop, then
+  -- placeBuilding(x - 1, y - 1, docked tower). The game's dock rule lets killing pits stay on that
+  -- 3x3, and the docked tower overwrites their tiles: the pits and the tower turn into broken ground.
+  -- The module removes them first, at the two reads of the tower's x and y.
+  local AOB_DOCK_PLACE = "66 89 99 ? ? ? ? EB 19 0F BF 86 ? ? ? ? 50 52 B9 ? ? ? ? E8 ? ? ? ? 8B 3D ? ? ? ? "
+    .. "69 FF 90 04 00 00 0F BF 8F ? ? ? ? 0F BF 97 ? ? ? ? 6A 0F 6A 03 6A 5E"
+  local DOCK_PLACE_Y = { 0x28, { 0x0F, 0xBF, 0x8F } }   -- movsx ecx, word [edi + unit y]
+  local DOCK_PLACE_X = { 0x2F, { 0x0F, 0xBF, 0x97 } }   -- movsx edx, word [edi + unit x]
+  local DOCK_PLACE_SIZE = 14
+  -- Placing a keep: every building left on its footprint is destroyed, then deleteBuilding(id) takes
+  -- it off the map at once (its tiles, links and the path layer). The module calls that for each pit.
+  local AOB_DELETE_BUILDING = "66 83 3E 03 75 ? 57 B9 ? ? ? ? E8 ? ? ? ? 81 C6 2C 03 00 00"
+  local DELETE_STATE = { 0x06, { 0x57, 0xB9 } }          -- mov ecx, BuildingsState
+  local DELETE_CALL = 0x0C                              -- call deleteBuilding
+  local KILLING_PIT = 0x43
+  bind.readMap()
+  bind.readBuildings()
+  bind.readUnits()
+  bind.readTileAt()
+  local site = scan(AOB_DOCK_PLACE, "where a siege tower docks on the map")
+  if operand(site, DOCK_PLACE_X, "the siege tower's position") ~= G.units + U.X
+    or operand(site, DOCK_PLACE_Y, "the siege tower's position") ~= G.units + U.Y then
+    error("the unit layout could not be verified", 0)
+  end
+  local keep = scan(AOB_DELETE_BUILDING, "the game's building removal")
+  if operand(keep, DELETE_STATE, "the game's building removal") ~= G.buildingsState then
+    error("the building layout could not be verified", 0)
+  end
+  local delete = callTarget(keep + DELETE_CALL, "the game's building removal")
+  local at = site + DOCK_PLACE_Y[1]
+  local code = assemble(templates.dockPits, { UNITS = G.units, TILEAT = G.tileAt, BIDS = G.buildingIds,
+    BTYPE = G.buildingType, BSTATE = G.buildingType - B.TYPE + B.STATE,
+    BRUBBLE = G.buildingType - B.TYPE + B.RUBBLE, BS = G.buildingsState, DELETE = delete,
+    PIT = KILLING_PIT, DAMAGE = damage, RESUME = at + DOCK_PLACE_SIZE })
+  patch(at, jumpCode(at, code, DOCK_PLACE_SIZE), DOCK_PLACE_SIZE)
+end
+
 local function freeTileSearch()
   return scan(AOB_FREE_TILE, "where a siege tower docks") + FREE_TILE_START
 end
@@ -1865,6 +1906,8 @@ return {
     O.dock = setting(config, "towers", "dock")
     O.towerOrders = setting(config, "towers", "orders")
     O.towerCrew = setting(config, "towers", "crew")
+    O.pits = setting(config, "towers", "pits")
+    O.pitDamage = number(config, "towers", "pit_damage", 0, 100)
     O.passengers = setting(config, "towers", "passengers")
     O.aiPassengers = setting(config, "towers", "ai_passengers")
     O.shields = setting(config, "shields", "enabled")
@@ -1876,7 +1919,7 @@ return {
     O.oilAmount = number(config, "oil", "amount", 5, 200)
     O.oilDamage = setting(config, "oil", "damage")
     local siege = O.catapults or O.freeSpots or O.tentRange or O.dock or O.towerCrew or O.towerOrders or O.shields
-      or O.engineers or O.standing or O.scatter < 100 or O.oilAim or O.oilSpread
+      or O.pits or O.engineers or O.standing or O.scatter < 100 or O.oilAim or O.oilSpread
     if not (siege or O.passengers or O.aiPassengers) then
       return
     end
@@ -1889,6 +1932,8 @@ return {
     state.standing = O.standing and try("siege engines dropping destroyed targets", enableStandingTargets)
     state.tents = (O.freeSpots or O.tentRange) and try("siege tent placement", enableTents)
     state.dock = O.dock and try("siege tower docking", enableDocking)
+    state.pits = O.pits and try("killing pits under docking siege towers",
+      function() bind.enablePits(O.pitDamage) end)
     O.towerCrew = O.towerCrew and try("siege towers waiting for their crew", function()
       bind.readUnits()
       local crew = scan(CREWING.AOB_TOWER_CREW, "the siege tower's crew")
@@ -1943,6 +1988,8 @@ return {
     state.engineers = state.commands and O.engineers
 
     local function word(on, ready) return not on and "off" or ready and "on" or "unavailable" end
+    log(INFO, string.format("%s: killing pits under docking siege towers removed %s (%d%% tower health each)",
+      MODULE_NAME, word(O.pits, state.pits), O.pitDamage))
     log(INFO, string.format("%s: siege tower passengers: player %s, AI %s", MODULE_NAME,
       word(O.passengers, state.riders), word(O.aiPassengers, state.riders)))
     log(INFO, string.format("%s: oil aim %s, oil spread %s (%d tiles, building damage %s)", MODULE_NAME,

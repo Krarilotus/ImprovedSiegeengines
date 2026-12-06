@@ -35,6 +35,8 @@ towers_ai_passengers: L’IA embarque des unités à distance dans ses tours de 
 towers_ai_passengers_details: Les tours de siège IA peuvent embarquer des unités à distance.
 towers_crew: Les tours de siège attendent leur équipage
 towers_crew_details: Une tour de siège n’avance qu’avec tous ses ingénieurs, et une tour IA n’embarque des unités qu’à partir de là.
+towers_pits: 'Les fosses mortelles cèdent sous les tours de siège qui s’amarrent'
+towers_pits_details: 'Les fosses mortelles à l’endroit où une tour de siège s’amarre sont d’abord retirées, la tour ne se brise plus en sol buggé. La tour perd 10 % de sa vie par fosse (pit_damage).'
 towers_dock: Accoster les tours de siège sur plus de murs
 towers_dock_details: Ordonnez à une tour de siège d’accoster un mur, y compris les murs en diagonale.
 towers_group: Équipages de tours de siège

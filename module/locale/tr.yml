@@ -35,6 +35,8 @@ towers_ai_passengers: Yapay zekâ kuşatma kulelerine menzilli birlik bindirir
 towers_ai_passengers_details: Yapay zekâ kuşatma kuleleri menzilli birlikleri taşıyabilir.
 towers_crew: Kuşatma kuleleri mürettebatını bekler
 towers_crew_details: Kuşatma kulesi yalnızca tam mühendis mürettebatıyla ilerler; yapay zekâ kulesi ancak o zaman birlik bindirir.
+towers_pits: 'Öldürme çukurları yanaşan kuşatma kulelerinin altından kalkar'
+towers_pits_details: 'Kuşatma kulesinin yanaştığı yerdeki öldürme çukurları önce kaldırılır, kule artık bozuk zemine dönüşmez. Kule her çukur için canının %10''unu kaybeder (pit_damage).'
 towers_dock: Kuşatma kulelerini daha fazla sura yanaştır
 towers_dock_details: Bir kuşatma kulesine çapraz surlar dâhil bir sura yanaşma emri verin.
 towers_group: Kuşatma kulesi mürettebatları
