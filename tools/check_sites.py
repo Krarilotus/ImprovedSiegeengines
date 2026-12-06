@@ -147,6 +147,10 @@ def check(name, e):
         e.u32(fb + NUM['FB_SEARCH']) & 0xFFFF, e.u32(fb + SITE['FB_BUILDING_TARGET'][0] + 7) & 0xFFFF,
         e.u32(fb + SITE['FB_AIMING'][0] + 3) & 0xFFFF, ' '.join('%s=%X' % (k[3:], v) for k, v in fields.items())))
     call(cmd + SITE['CMD_MOVE'][0], 'move'); call(cmd + SITE['CMD_ASSIGN'][0], 'assign')
+    turn = scan('AOB_ATTACK_TURN') + NUM['TURN_CALL']
+    clear = call(turn, 'clearOutdatedAITribes')
+    expect(clear, [0x8B, 0x44, 0x24, 0x04, 0x69, 0xC0], 'clearOutdatedAITribes prologue')
+    print('         attack turn %X clearOutdatedAITribes %X' % (turn, clear))
     free = scan('AOB_FREE_TILE', NUM['FREE_TILE_START'])
     expect(free, BYTES['FREE_TILE_PROLOGUE'], 'FREE_TILE_PROLOGUE')
     operand(free, 'FREE_TILE_PF'); call(free + SITE['FREE_TILE_NAVIGATE'][0], 'navigate')

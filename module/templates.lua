@@ -1971,7 +1971,7 @@ templates.collectTents = [[
 -- aiCommandSiegeEngineTribes(player), at its end: lua gives the shields, towers and engineers
 -- their orders, then the game's epilogue. Lua runs only for an AI with this module's AI logic
 -- (LOGIC by AI type) and when there is something to order: a shield or tower, or an engineer and
--- a siege tent or an unmanned engine.
+-- a siege tent.
 templates.commandEnd = [[
   pushad
   mov eax, [esp + 0x48]
@@ -1989,9 +1989,7 @@ templates.commandEnd = [[
   cmp dword [D + 0x134], 0
   jne .lua
   cmp dword [TLIST], 0
-  jne .lua
-  cmp dword [D + 0x138], 3
-  jne .done
+  je .done
 .lua:
   call LUA
 .done:
@@ -2001,6 +1999,28 @@ templates.commandEnd = [[
   pop ebp
   pop ebx
   add esp, 0x14
+  ret 4
+]]
+
+-- updateAIPlayerState, each turn of an attack: clearOutdatedAITribes(player) (CLEAR, thiscall),
+-- then lua crews the waiting engines of an AI with this module's AI logic (LOGIC by AI type) that
+-- has an engineer and an unmanned engine of the attacking army.
+templates.attackTurn = [[
+  push dword [esp + 4]
+  call CLEAR
+  pushad
+  mov eax, [esp + 0x24]
+  mov [D + 0x130], eax
+  imul eax, eax, PSTRIDE
+  mov eax, [PLAYERS + eax + AITYPE]
+  cmp byte [LOGIC + eax], 0
+  je .done
+  call COLLECT
+  cmp dword [D + 0x138], 3
+  jne .done
+  call LUA
+.done:
+  popad
   ret 4
 ]]
 

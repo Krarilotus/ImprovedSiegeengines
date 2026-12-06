@@ -61,9 +61,10 @@ archer and crossbow reach of the castle, such a site first; the engine then walk
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
 engineers nearby filling in. A tent walled in completely gets its engineers as soon as a way
 opens. Catapults, trebuchets, fire ballistas, siege towers and rams their tents finished short of
-crew are crewed every AI round from the idle attack engineers, late arrivals included: the engines
-missing the fewest first, with the engineers of engines that can't be crewed yet if needed. Engineers
-crewing an engine are not sent to tents. Engineers nearer home than any such engine stay home.
+crew are crewed on every turn of the attacking AI from the idle attack engineers, late arrivals
+included: the engines missing the fewest first, with the engineers of engines that can't be crewed
+yet if needed. Engineers holding the order to man a waiting engine are not sent to tents. Engineers
+nearer home than any such engine stay home.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
@@ -177,6 +178,8 @@ passes validation is restored in the existing save format. Invalid records are s
 * **Shields and towers**: the game's shield and tower branches in `aiCommandSiegeEngineTribes`
   are skipped; at its end the AI's shields, towers and ranged engines are collected in asm and
   lua gives the orders.
+* **Crews**: `updateAIPlayerState` calls `clearOutdatedAITribes` on each turn of an attack; that
+  call is wrapped, and after it lua crews the AI's waiting engines.
 * **Per AI**: a byte per AI type, written by the AIC Loader from `ImprovedSiegeEngines_AILogic`.
   Each AI-side hook reads it by the owner's AI type; with 0 the game's own branch runs.
 
