@@ -58,8 +58,10 @@ in range, the tent goes where it would go without them. Tower ballistas don't co
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
 engineers nearby filling in. A tent walled in completely gets its engineers as soon as a way
-opens. A catapult, trebuchet, fire ballista, siege tower or ram its tent finished short of crew gets
-the idle attack engineers nearest to it, late arrivals included, once they make up its crew.
+opens. Catapults, trebuchets, fire ballistas, siege towers and rams their tents finished short of
+crew are crewed every AI round from the idle attack engineers, late arrivals included: the engines
+missing the fewest first, with the engineers of engines that can't be crewed yet if needed. Engineers
+crewing an engine are not sent to tents.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
