@@ -17,6 +17,7 @@
       0x78 tick its castle was last compared  0x70 castle cells in SEEDS  0x7C threat list tick
       0x80 threat list owner  0x84 threats
       0x88 saved ecx  0x8C/0x90 narrow band  0x94/0x98 wide band  0x9C castle found
+      0x144 no free tile between tents  0x148 safe sites only  0x14C a siege engine's tent
     docking
       0xA0 unit  0xA4 best dock  0xA8 best distance  0xAC/0xB0 wall x/y  0xB4/0xB8 unit x/y
       0xBC owner  0xC0 unit's area  0xC8 centre tile  0xCC/0xD0 centre x/y
@@ -937,13 +938,14 @@ templates.distanceMap = [[
 
 -- prepareTent(tribe, buildingType), stdcall: builds the threat list when spots are freed or
 -- tents go by range, and, for a ranged engine's tent, the band of distances from the castle its
--- tent should stand at.
+-- tent should stand at. With tents by range, [D+0x14C] = 1 for any siege engine's tent.
 templates.prepareTent = [[
   push ebx
   push esi
   push edi
   push ebp
   mov dword [D + 0x60], 0
+  mov dword [D + 0x14C], 0
   mov eax, [esp + 0x14]
   test eax, eax
   jle .out
@@ -981,6 +983,7 @@ templates.prepareTent = [[
   jl .find
   jmp .out
 .engine:
+  mov dword [D + 0x14C], 1
   mov eax, [ENG_UT + ecx*4]
   cmp eax, 79
   ja .out
@@ -1066,19 +1069,26 @@ templates.prepareTent = [[
 -- placeSiegeTentAtAttackAngle(tribe, type) and placeSiegeTentOrTunnelAtSuitableLocation(tribe,
 -- type, kind, x), thiscall: try the narrow band, then the wide one, the first time only at sites
 -- no threat in the list can reach ([D+0x148] = 1, skipped with an empty list); then the game's
--- own way with the free tile between tents, then without it ([D+0x144] = 1). ARGS is the argument
--- count, ORIG the game's function with its first five bytes replayed.
+-- own way with the free tile between tents, then without it ([D+0x144] = 1). Another siege
+-- engine's tent ([D+0x14C]) first takes the game's own way only at sites no threat can reach.
+-- ARGS is the argument count, ORIG the game's function with its first five bytes replayed.
 templates.tentWrapper = [[
   mov [D + 0x88], ecx
   push dword [esp + 8]
   push dword [esp + 8]
   call PREPARE
-  cmp dword [D + 0x60], 0
-  je .native
   xor eax, eax
   cmp dword [D + 0x84], 0
   setne al
   mov [D + 0x148], eax
+  cmp dword [D + 0x60], 0
+  jne .bands
+  and eax, [D + 0x14C]
+  jz .native
+  call .try
+  test eax, eax
+  jnz .done
+  jmp .native
 .bands:
   call .try
   test eax, eax
@@ -1101,6 +1111,7 @@ templates.tentWrapper = [[
 .banded:
   mov dword [D + 0x60], 0
 .native:
+  mov dword [D + 0x148], 0
   call .try
   test eax, eax
   jnz .done
@@ -1170,7 +1181,7 @@ templates.tentSpot = [[
   jz .reject
 .band:
   cmp dword [D + 0x60], 0
-  je .spaced
+  je .safe
   mov eax, [esi + TID - 0x10]
   mov edx, [esi + TID - 0x0C]
   cmp eax, 400
@@ -1184,6 +1195,7 @@ templates.tentSpot = [[
   jl .reject
   cmp eax, [D + 0x68]
   jg .reject
+.safe:
   cmp dword [D + 0x148], 0
   je .spaced
   mov eax, [esi + TID - 0x10]
@@ -1353,24 +1365,27 @@ templates.safe = [[
 ]]
 
 -- findAppropriateLocationForSiegeTent, a free 3x3 the search reached: esi = its tile. In a
--- band the tile has to lie in it, and with [D+0x148] be safe; otherwise the game's own test (the
--- AI's distance layer equal to `kind`). eax = 1 takes the tile.
+-- band the tile has to lie in it; otherwise the game's own test (the AI's distance layer equal to
+-- `kind`). With [D+0x148] it also has to be safe. eax = 1 takes the tile.
 templates.tentLocation = [[
-  cmp dword [D + 0x60], 0
-  jne .band
   mov eax, 1
+  cmp dword [D + 0x60], 0
+  jne .tile
   cmp dword [esp + 0x30], 0
-  je .out
+  je .native
   mov ebx, [esp + 0x34]
   imul ebx, ebx, 0x177BC
   mov ebx, [ebx + ATTACKED_PID]
   imul ebx, ebx, 0x13A10
   movzx ebx, byte [ebx + esi + LAYER]
   cmp ebx, [esp + 0x30]
-  je .out
+  je .native
   xor eax, eax
   jmp .out
-.band:
+.native:
+  cmp dword [D + 0x148], 0
+  je .out
+.tile:
   push ecx
   push edx
   movzx edx, word [TILEY + esi*2]
@@ -1378,6 +1393,8 @@ templates.tentLocation = [[
   mov ecx, [ROWS + ecx*4]
   neg ecx
   add ecx, esi
+  cmp dword [D + 0x60], 0
+  je .safe
   push edx
   imul edx, edx, 400
   add edx, ecx
@@ -1390,6 +1407,7 @@ templates.tentLocation = [[
   mov eax, 1
   cmp dword [D + 0x148], 0
   je .pop
+.safe:
   mov eax, ecx
   call SAFE
   jmp .pop

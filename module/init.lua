@@ -176,11 +176,6 @@ local CREWING = {
   MAN = 0x10,
   WAITING = 6,
   BESIDE = 3,
-  -- The troop the game crews an engine with (0x4D24BC) and the troop of a siege tent's crew
-  -- (0x51B939): their T.TYPE and T.KIND.
-  CREW_TYPE = 0xB,
-  CREW_KIND = 0x41C,
-  TENT_KIND = 0x410,
   AOB_ENGINEER_CREW = "8B 44 24 04 55 57 50 B9 ? ? ? ? E8 ? ? ? ? BF 01 00 00 00 39 3D ? ? ? ? 8B E8 0F 8E",
   CREW_CREATE = 0x0C,                    -- call createTribeForPlayer
   CREW_ADD = 0xB1,                       -- call addUnitToTribe
@@ -306,7 +301,7 @@ local U = { STRIDE = 0x490, STATE = 0x8C, TYPE = 0x8E, OWNER = 0x96, UID = 0x98,
 local P = { STRIDE = 0x39F4, HAS_KEEP = 0x94, KEEP_TILE = 0x1E0, LORD = 0x21F8, LORD_UID = 0x21FC,
   AI_TYPE = 0x2300, ATTACKED = 0x2BD8,
   TRIBE_IDS = 0x310C, TRIBE_UIDS = 0x329C }
-local T = { OWNER = 0x2C, UID = 0x34, STATE = 0x40, TYPE = 0x42, KIND = 0x50, LEADER = 0x5A }
+local T = { OWNER = 0x2C, UID = 0x34, STATE = 0x40, LEADER = 0x5A }
 local MAP = { HEIGHT = 0x29FA30, FLAGS = 0x165160, WALL_OWNER = 0x2C6E50, AREA = 0x363ED0, Y_OF_TILE = 0x742B90,
   ROWS = 0x8A40F8, VALID = 0x71BA90, BUILDINGS = 0x2029B0, UNITS = 0x23D7E0 }
 local B = { STRIDE = 0x32C, STATE = 0xD0, TYPE = 0xD2, OWNER = 0xD6, UID = 0xD8, X = 0xEE, Y = 0xF0,
@@ -925,50 +920,28 @@ end
 -- A tent finished short of its crew spawns its engine unmanned and its workers come out with the
 -- order to man it (state FROM_TENT, 0x420323); the engineers still on their way find no tent
 -- (0x41F524). A waiting engine takes its engineers only all at once, when its whole crew with that
--- order stands beside it (0x545E33), in any order state. The game mans its harassment engines with
--- a troop of idle engineers and the order to man an engine, which sends no more than the engine's
--- free seats, and keeps them in that troop (0x4D24BC).
--- Each AI round the attacking army's waiting engines are crewed the same way. An engine keeps the
--- engineers on their way to it or beside it. The pool is every idle attack engineer outside a
--- troop or in the attack engineer troop, a tent troop or a crew troop. Engines are taken in order
--- of the fewest missing while the pool and all their engineers make up their crews; the engines
--- left over give theirs to them, the nearest first. The first engine left over gathers the rest of
--- the pool. Every engineer crewing an engine is kept in a crew troop, as the game's: the tent
--- orders take engineers outside a troop or from the attack engineer troop. A tower or ram is
--- crewed only while it stands. Returns the engineers crewing an engine.
+-- order stands beside it (0x545E33), in any order state. The order to man an engine sends no more
+-- than the engine's free seats and takes each engineer it sends out of the troop (0x529C1F).
+-- Each AI round the attacking army's waiting engines are crewed with that order. An engine keeps
+-- the engineers on their way to it or beside it. The pool is every other idle attack engineer, in
+-- any troop, but the ones holding the order for another engine that waits. Engines are taken in
+-- order of the fewest missing while the pool and all their engineers make up their crews; the
+-- engines left over give theirs to them, the nearest first. The first engine left over gathers
+-- the rest of the pool. A tower or ram is crewed only while it stands. Returns the engineers
+-- crewing an engine.
 local function crewEngines(player, units)
-  local function crewTroop(tribe)
-    return tribe > 0 and tribe < MAX_TRIBES and u16(tribeAt(tribe) + T.KIND) == CREWING.CREW_KIND
-  end
-
   local function manEngine(s, sent)
-    local troop
-    for _, f in ipairs(s.crew) do
-      if crewTroop(f[2]) then troop = f[2] break end
-    end
-    local moved = {}
-    for _, f in ipairs(s.crew) do
-      if not crewTroop(f[2]) then moved[#moved + 1] = f end
-    end
-    if #sent == 0 and #moved == 0 then return end
-    if #sent > 0 or not troop then
-      troop = F.createTribe(G.tribes, player)
-      if troop <= 0 then return end
-      wr16(tribeAt(troop) + T.TYPE, CREWING.CREW_TYPE)
-      wr16(tribeAt(troop) + T.KIND, CREWING.CREW_KIND)
-    end
+    local troop = F.createTribe(G.tribes, player)
+    if troop <= 0 then return end
     for _, f in ipairs(sent) do
-      if f[2] > 0 then F.leaveTribe(G.tribes, f[1], f[2]) end
+      if tribeAlive(f[2]) then F.leaveTribe(G.tribes, f[1], f[2]) end
       F.addToTribe(G.tribes, f[1], troop)
     end
-    if #sent > 0 then
-      F.instruct(G.tribes, troop, CREWING.MAN, s.engine, rd32(unitAt(s.engine) + U.UID), 0)
-      diag("player %d: %d engineers sent to man engine %d", player, #sent, s.engine)
+    F.instruct(G.tribes, troop, CREWING.MAN, s.engine, rd32(unitAt(s.engine) + U.UID), 0)
+    for _, f in ipairs(sent) do
+      if s16(unitAt(f[1]) + U.TRIBE) == troop then F.leaveTribe(G.tribes, f[1], troop) end
     end
-    for _, f in ipairs(moved) do
-      if f[2] > 0 then F.leaveTribe(G.tribes, f[1], f[2]) end
-      F.addToTribe(G.tribes, f[1], troop)
-    end
+    diag("player %d: %d engineers sent to man engine %d", player, #sent, s.engine)
   end
 
   local claimed = {}
@@ -982,19 +955,19 @@ local function crewEngines(player, units)
     end
   end
   if #waiting == 0 then return claimed end
-  local reserved = slotTribe(player, SLOT_ENGINEERS)
   local pool = {}
   for _, engineer in ipairs(units.engineers) do
     local a = unitAt(engineer)
     local state, tribe = u16(a + U.ORDER_STATE), s16(a + U.TRIBE)
     local x, y = s16(a + U.X), s16(a + U.Y)
-    local s = u16(a + U.TARGETING) == CREWING.MAN and short[s16(a + U.MAN_ENGINE)]
+    local man = u16(a + U.TARGETING) == CREWING.MAN and s16(a + U.MAN_ENGINE)
+    local s = man and short[man]
     local idle = CREWING.IDLE[state] and s16(a + U.BEHAVIOUR) == 10
     if s and #s.crew < s.seats and (state == CREWING.TO_ENGINE or state == CREWING.FROM_TENT
         or idle and math.max(math.abs(x - s.x), math.abs(y - s.y)) <= CREWING.BESIDE) then
       s.crew[#s.crew + 1] = { engineer, tribe, x, y }
-    elseif idle and (tribe <= 0 or tribe == reserved or crewTroop(tribe)
-        or tribe < MAX_TRIBES and u16(tribeAt(tribe) + T.KIND) == CREWING.TENT_KIND) then
+    elseif idle and (s or not (man and unitAlive(man)
+        and u16(unitAt(man) + U.ORDER_STATE) == CREWING.WAITING)) then
       pool[#pool + 1] = { engineer, tribe, x, y }
     end
   end
@@ -1042,8 +1015,6 @@ local function crewEngines(player, units)
       end
       manEngine(s, sent)
       for _, f in ipairs(sent) do s.crew[#s.crew + 1] = f end
-    else
-      manEngine(s, {})
     end
   end
   for _, s in ipairs(rest) do
@@ -1061,9 +1032,8 @@ local function crewEngines(player, units)
         given[f[1]] = true
       end
     end
-    manEngine(s, sent)
+    if #sent > 0 then manEngine(s, sent) end
     for _, f in ipairs(sent) do s.crew[#s.crew + 1] = f end
-    for k = 2, #rest do manEngine(rest[k], {}) end
   end
   for _, engine in ipairs(waiting) do
     for _, f in ipairs(short[engine].crew) do claimed[f[1]] = true end

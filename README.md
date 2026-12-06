@@ -53,7 +53,8 @@ far away in long games.
 the engine can reach the castle: measured from the enemy's walls, towers and gatehouses, 0 to 10
 tiles (a setting) short of the engine's range, so it can hit things further inside too.
 Sites no enemy troop can reach, such as archers and crossbowmen on towers, come first; with none
-in range, the tent goes where it would go without them. Tower ballistas don't count.
+in range, the tent goes where it would go without them. Tower ballistas don't count. Ram, siege
+tower and shield tents also go to such a site first, near where the game would put them.
 
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
