@@ -14,6 +14,8 @@ way round, as far as it can throw, for the nearest enemy wall, tower or gatehous
 it from where it stands. Civilian buildings are only shot at once no fortification is in reach. It only rolls closer when nothing
 at all is in reach. (The game's own search looks one direction at a time and ignores walls
 that have been shot down a bit, which is why catapults used to drive right up to the wall.)
+A tower, gatehouse or other building is aimed at the way an attack-building order aims: at its
+centre and at the height it stands on, so a tower on a hill is not shot at the slope below it.
 
 **Siege engines stop to shoot on the way.** The game only looks for a target while a siege engine
 stands still, so AI catapults and fire ballistas on a raid, marching with the army or creeping
@@ -50,14 +52,31 @@ far away in long games.
 **Tents for ranged engines go by range.** Catapult, trebuchet and fire ballista tents go where
 the engine can reach the castle: measured from the enemy's walls, towers and gatehouses, 0 to 10
 tiles (a setting) short of the engine's range, so it can hit things further inside too.
+Sites no enemy troop can reach, such as archers and crossbowmen on towers, come first, with 6
+tiles to spare: in range if possible, else elsewhere; with none at all, in range, else where it
+would go without them. Tower ballistas don't count.
+Ram, siege tower and shield tents go 6 tiles plus 0 to 10 (the same setting) beyond
+archer and crossbow reach of the castle, such a site first; the engine then walks to the wall.
 
 **Engineers always get into their tent.** When a tent's entrance is blocked it moves to a free
 side, and engineers that gave up on a tent - or got stuck on the way - are sent again, with idle
 engineers nearby filling in. A tent walled in completely gets its engineers as soon as a way
-opens.
+opens. Catapults, trebuchets, fire ballistas, siege towers and rams their tents finished short of
+crew are crewed from the idle attack engineers, late arrivals included, while they wait for it;
+the crews are decided anew on each turn of the attacking AI. As many engines as possible get their
+full crew, the smallest first, with the engineers of engines that can't be crewed yet if needed;
+an engine whose crew is complete keeps it. Engineers holding the order to man a waiting engine they
+can walk to are not sent to tents. Engineers nearer home than any such engine stay home.
+With **Engineers man defensive engines**, every turn the AI's home engineers man all its unmanned
+engines at home, mangonels and ballistas on towers included, and it recruits engineers when too few
+are free.
 
 **Siege towers dock at more walls.** Where the game finds no docking spot, a tower docks with its
 corner against a diagonal wall, or at the same wall up to three tiles along.
+
+**Siege towers wait for their crew.** In the unmodified game a tower without its full engineer crew
+still moves when it is ordered to. With this bug fix it waits for its engineers, whoever gave the
+order, and an AI tower takes passengers only once its crew is complete.
 
 **AI siege towers find their own wall.** An idle AI tower goes to the nearest enemy wall it can
 dock at (within 100 tiles). When there is none, or the way there gets it nowhere, it walks with
@@ -96,7 +115,7 @@ third of their health where the oil reaches them; walls, towers, gatehouses and 
 
 ## Configure the module
 
-1. Enable Improved Siegeengines and its Map Extensions dependency in UCP. Open
+1. Enable Improved Siegeengines and its Map Extensions and AIC Loader dependencies in UCP. Open
    **Customizations** and find its options under **AI**, **Bugfixes** and **Balance Changes**.
 2. Choose the individual features, apply the configuration and restart the game. Click a
    setting title for details.
@@ -120,6 +139,15 @@ Presets can set these options under `improved-siegeengines`:
 | `towers.passenger_lift` | 4 | Passenger drawing height in pixels. |
 | `oil.amount` | 41 | Tiles covered by one pot when oil spreading is enabled. |
 | `diagnostics.log` | false | Log AI catapult and trebuchet targeting decisions. |
+
+An AI file can set `ImprovedSiegeEngines_AILogic` (AIC Loader) to `false`: that AI keeps the
+game's own siege logic. Its engineers, tents, catapults and trebuchets, shields and siege
+towers (orders, docking, AI passengers) get none of the module's AI parts. `true`, the default,
+leaves that AI to the options above. Destroyed targets, freed tent spots, the tower crew rule,
+passengers and oil stay as the options set them for everyone; only the test that keeps a freed
+tent spot out of enemy reach follows the AI's setting.
+`ImprovedSiegeEngines_DefensiveCrews: false` keeps that AI's engines at home on the game's own
+crews even with **Engineers man defensive engines** on; without the field the option decides.
 
 Use Smarter Walls 1.0.16 or newer with this module. Smarter Walls used to do the diagonal
 docking; older versions change the same piece of the game and the two get in each other's way.
@@ -148,16 +176,20 @@ passes validation is restored in the existing save format. Invalid records are s
   direction-by-direction search; a ring scan out to the engine's range (from the game's range
   table) for the nearest enemy wall or damageable building, shot through the game's own path.
 * **Tents**: wrappers on `placeSiegeTentAtAttackAngle` and
-  `placeSiegeTentOrTunnelAtSuitableLocation` set a distance band for ranged engines; the spot
+  `placeSiegeTentOrTunnelAtSuitableLocation` set a distance band for siege engine tents; the spot
   test in `algFindAttackAngle` and the layer test in `findAppropriateLocationForSiegeTent`
   check it against a chamfer distance map from the attacked castle's walls and fortifications.
-  The spot test also frees spots whose troop is gone, whose 3x3 is clear and that no enemy
-  troop can reach.
+  The spot test also frees spots whose troop is gone and whose 3x3 is clear; for an AI with the
+  module's AI logic, only those no enemy troop can reach.
 * **Docking**: `findFreeTileNearby` wrapped - the game's spot, then a diagonal corner dock,
   then the same wall up to three tiles along, in a fixed order.
 * **Shields and towers**: the game's shield and tower branches in `aiCommandSiegeEngineTribes`
   are skipped; at its end the AI's shields, towers and ranged engines are collected in asm and
   lua gives the orders.
+* **Crews**: `updateAIPlayerState` calls `clearOutdatedAITribes` on each turn of an attack; that
+  call is wrapped, and after it lua crews the AI's waiting engines.
+* **Per AI**: a byte per AI type, written by the AIC Loader from `ImprovedSiegeEngines_AILogic`.
+  Each AI-side hook reads it by the owner's AI type; with 0 the game's own branch runs.
 
 Modules can call `isClimbingReady()`, `getFreeSeats(towerIndex)` and `boardUnit(towerIndex, unitIndex)` on the public interface.
 `registerTowerCrewPolicy(callback)` lets one module choose the crew before the AI tower update tries proximity boarding. The callback receives the tower index and returns true to skip proximity boarding for that update. It can register before or after passenger support initializes.

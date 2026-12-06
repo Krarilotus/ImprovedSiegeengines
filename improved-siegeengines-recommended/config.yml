@@ -30,6 +30,9 @@ config-sparse:
           engineers:
             contents:
               suggested-value: true
+          defensive_crews:
+            contents:
+              suggested-value: true
         towers:
           orders:
             contents:
@@ -44,6 +47,9 @@ config-sparse:
             contents:
               suggested-value: true
           ai_passengers:
+            contents:
+              suggested-value: true
+          crew:
             contents:
               suggested-value: true
         shields:

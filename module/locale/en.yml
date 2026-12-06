@@ -22,15 +22,19 @@ oil_spread_details: Poured oil spreads the fire across nearby ground.
 shields_enabled: AI shields stay with their own troops
 shields_enabled_details: AI shields follow friendly troops to protect them.
 tags.behavior: Behavior
-tents_engineers: Let engineers enter their tents
-tents_engineers_details: Assigned AI engineers can reach and enter their siege tents.
+tents_defensive_crews: Engineers man defensive engines
+tents_defensive_crews_details: Each turn, idle AI engineers man every engine at home, on towers too, and the AI recruits more when too few are free.
+tents_engineers: Let engineers enter tents and man engines
+tents_engineers_details: Assigned AI engineers reach and enter their siege tents, and idle engineers man engines built short of crew.
 tents_free: Reuse clear siege tent sites
 tents_free_details: The AI can build new siege tents on usable sites it has cleared.
 tents_group: AI siege tents
-tents_range: Site ranged siege tents within firing range
-tents_range_details: The AI places catapult, trebuchet and fire ballista tents within range of the target.
+tents_range: Site siege tents by distance to the castle
+tents_range_details: The AI places catapult, trebuchet and fire ballista tents within range of the target, and ram, siege tower and shield tents just beyond archer range.
 towers_ai_passengers: AI loads ranged troops onto siege towers
 towers_ai_passengers_details: AI siege towers can take ranged troops aboard.
+towers_crew: Siege towers wait for their crew
+towers_crew_details: A siege tower moves only with its full engineer crew, and an AI tower takes passengers only then.
 towers_dock: Dock siege towers at more walls
 towers_dock_details: Order a siege tower to dock at a wall, including diagonal walls.
 towers_group: Siege tower crews

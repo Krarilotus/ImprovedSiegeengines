@@ -86,6 +86,19 @@ options:
   - '{{ai}}'
   - '{{fixes}}'
   - '{{cat_siege_targeting}}'
+- url: improved-siegeengines.tents.defensive_crews
+  name: improved-siegeengines-tents-defensive-crews
+  text: '{{tents_defensive_crews_details}}'
+  display: UCP2Switch
+  enabled: improved-siegeengines.tents.engineers
+  contents:
+    type: boolean
+    value: false
+  header: '{{tents_defensive_crews}}'
+  category:
+  - '{{ai}}'
+  - '{{fixes}}'
+  - '{{cat_siege_targeting}}'
 - url: improved-siegeengines.towers.orders
   name: improved-siegeengines-towers-orders
   text: '{{towers_orders_details}}'
@@ -121,6 +134,17 @@ options:
   category:
   - '{{bugfixes}}'
   - '{{cat_siege_digging}}'
+- url: improved-siegeengines.towers.crew
+  name: improved-siegeengines-towers-crew
+  text: '{{towers_crew_details}}'
+  display: UCP2Switch
+  contents:
+    type: boolean
+    value: false
+  header: '{{towers_crew}}'
+  category:
+  - '{{bugfixes}}'
+  - '{{cat_siege_crews}}'
 - display: GroupBox
   hasHeader: true
   header: '{{towers_group}}'

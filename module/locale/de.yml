@@ -22,15 +22,19 @@ oil_spread_details: Ausgegossenes Pech trägt das Feuer auf den umliegenden Bode
 shields_enabled: KI-Schilde bleiben bei eigenen Truppen
 shields_enabled_details: KI-Schilde folgen verbündeten Truppen, um sie zu schützen.
 tags.behavior: Verhalten
-tents_engineers: Ingenieure ihre Zelte betreten lassen
-tents_engineers_details: Zugewiesene KI-Ingenieure erreichen und betreten ihre Belagerungszelte.
+tents_defensive_crews: Ingenieure bemannen Verteidigungsgeräte
+tents_defensive_crews_details: In jedem Zug bemannen untätige KI-Ingenieure alle Geräte daheim, auch auf Türmen, und die KI rekrutiert weitere, wenn zu wenige frei sind.
+tents_engineers: Ingenieure Zelte betreten und Geräte bemannen lassen
+tents_engineers_details: Zugewiesene KI-Ingenieure erreichen und betreten ihre Belagerungszelte, und untätige Ingenieure bemannen Geräte ohne volle Besatzung.
 tents_free: Freie Belagerungszelt-Plätze wiederverwenden
 tents_free_details: Die KI kann neue Belagerungszelte auf nutzbaren, geräumten Plätzen errichten.
 tents_group: KI-Belagerungszelte
-tents_range: Fernkampf-Belagerungszelte in Schussreichweite bauen
-tents_range_details: Die KI stellt die Zelte für Katapulte, Triboke und Feuerballisten so auf, dass die Geräte ihr Ziel treffen können.
+tents_range: Belagerungszelte nach Abstand zur Burg bauen
+tents_range_details: Die KI stellt die Zelte für Katapulte, Triboke und Feuerballisten in Schussreichweite des Ziels auf, die für Rammböcke, Belagerungstürme und Schilde knapp außerhalb der Reichweite der Bogenschützen.
 towers_ai_passengers: KI besetzt Belagerungstürme mit Fernkämpfern
 towers_ai_passengers_details: KI-Belagerungstürme können Fernkämpfer an Bord nehmen.
+towers_crew: Belagerungstürme warten auf ihre Besatzung
+towers_crew_details: Ein Belagerungsturm fährt nur mit voller Ingenieursbesatzung, und erst dann nimmt ein KI-Turm Passagiere auf.
 towers_dock: Belagerungstürme an mehr Mauern andocken
 towers_dock_details: Befiehl einem Belagerungsturm, an einer Mauer anzudocken, auch an diagonalen Mauern.
 towers_group: Belagerungsturm-Besatzungen
