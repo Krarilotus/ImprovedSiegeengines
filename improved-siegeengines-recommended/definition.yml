@@ -1,7 +1,7 @@
 name: improved-siegeengines-recommended
 display-name: Improved Siegeengines Recommended
 author: Monsterfish
-version: 1.0.3
+version: 1.0.40
 type: plugin
 game:
 - SHC==1.41
