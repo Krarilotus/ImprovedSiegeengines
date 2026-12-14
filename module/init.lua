@@ -58,12 +58,12 @@ local MODULE_NAME = "improved-siegeengines"
 
 local DEFAULTS = {
   catapults = { enabled = false, on_the_way = false, other_enemies = false, scatter = 100,
-    drop_destroyed = false, stances = true, move_up = true },
+    drop_destroyed = false, stances = false, move_up = false },
   tents = { free = false, range = false, variation = 10, engineers = false, defensive_crews = false },
   towers = { dock = false, orders = false, crew = false, pits = true, pit_damage = 10, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false,
-    fall_damage = 50, health_bar_drop = 38 },
+    fall_damage = 100, health_bar_drop = 0 },
   shields = { enabled = false },
-  oil = { aim = false, spread = false, amount = 41, damage = false, impact = 50 },
+  oil = { aim = false, spread = false, amount = 41, damage = false, impact = 0 },
   diagnostics = { log = false },
 }
 
@@ -1444,9 +1444,9 @@ function bind.enableStances(moveUp)
     return v
   end
   -- both player branches first, so nothing is written unless both check out
-  local sites, at = {}, 0
+  local sites, at = {}
   for _ = 1, 2 do
-    local ok, found = pcall(core.scanForAOB, bind.HUMAN_SIEGE, at == 0 and 0x400000 or at + 1, 0x700000)
+    local ok, found = pcall(core.scanForAOB, bind.HUMAN_SIEGE, at and at + 1)
     if not ok or not found then error("the catapult and trebuchet idle code: not found", 0) end
     at = found
     if rd32(at + 2) ~= G.units + bind.PENDING_ORDER then error("the unit layout could not be verified", 0) end
@@ -1490,9 +1490,9 @@ function bind.enableStances(moveUp)
     -- the same compare is in other units' code: the fire ballista's is the one 0xD7 bytes after a
     -- jne to it whose fall-through is `mov word [esi + targetingType], 3`
     local ballista, jne
-    local from = 0x400000
+    local from
     while not ballista do
-      local found, at = pcall(core.scanForAOB, bind.HUMAN_BALLISTA, from, 0x700000)
+      local found, at = pcall(core.scanForAOB, bind.HUMAN_BALLISTA, from)
       if not found or not at then error("the fire ballista's idle code: not found", 0) end
       local j = at - 0xD7
       if byte(j) == 0x0F and byte(j + 1) == 0x85 and (j + 6 + rd32(j + 2)) & 0xFFFFFFFF == at
@@ -1523,7 +1523,7 @@ function bind.enableStances(moveUp)
     end
   end)
   if not ok then
-    log(WARNING, MODULE_NAME .. ": fire ballistas on aggressive keep the game's targeting: " .. tostring(problem))
+    log(ERROR, "Fire ballistas on aggressive shooting buildings is off. " .. tostring(problem))
   end
   wr32(G.data + 0x150, moveUp and 1 or 0)
 end
