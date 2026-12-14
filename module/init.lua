@@ -1342,6 +1342,9 @@ local function enableCatapults()
   local harass = scan(AOB_HARASS, "the siege engines' target choice")
   expectBytes(harass + HARASS_HOOK[1], HARASS_HOOK[2], "the siege engines' target choice")
   expectBytes(harass + HARASS_BUILDING[1], HARASS_BUILDING[2], "the siege engines' building target")
+  -- the search found nothing: pop edi / mov [esi + 0x9D0], -50 / ... / ret 4 (no target)
+  local miss = harass + 0x341
+  expectBytes(miss, { 0x5F, 0xC7, 0x86, 0xD0, 0x09, 0x00, 0x00, 0xCE, 0xFF, 0xFF, 0xFF }, "the siege engines' target choice")
   local search = assemble(templates.catapultSearch, values())
   G.search = search
   G.live = assemble(templates.livePlayer, values({ PSTRIDE = P.STRIDE, PLORD = G.players + P.LORD,
@@ -1354,7 +1357,7 @@ local function enableCatapults()
     ALG_TILE = operand(harass, HARASS_RESULT, "the search result"),
     ALG_X = operand(harass, HARASS_TARGET_X, "the search result"),
     ALG_Y = operand(harass, HARASS_TARGET_Y, "the search result"),
-    SHOOT = harass + HARASS_SHOOT, AIM_BUILDING = harass + HARASS_BUILDING[1],
+    SHOOT = harass + HARASS_SHOOT, AIM_BUILDING = harass + HARASS_BUILDING[1], MISS = miss,
     BUIDS = G.buildings + B.UID,
     MAPORIENT = operand(harass, HARASS_MAP_ORIENTATION, "the map orientation"),
     DIRSTATE = operand(G.command, CMD_DIRECTIONS, "the direction finder"),
@@ -1433,6 +1436,13 @@ function bind.enableStances(moveUp)
   if rd32(setter + 11) ~= G.tribeStride then error("the troop layout could not be verified", 0) end
   local stance = rd32(setter + 19)
   local harass = scan(AOB_HARASS, "the siege engines' target choice")
+  -- a loaded map or save starts without the previous one's shooting engines
+  local function forget() bind.shooting, bind.shootingTick = {}, -1000 end
+  modules["map-extensions"]:registerSection("improved-siegeengines-stances", {
+    initialize = forget,
+    deserialize = forget,
+    serialize = function() end,
+  })
   local base = {
     UTRIBE = G.units + U.TRIBE, STANCE = stance, D = G.data, TICKS = G.ticks, US = G.unitsState,
     TRIBES = G.tribes, TSTRIDE = G.tribeStride,
@@ -1507,17 +1517,21 @@ function bind.enableStances(moveUp)
     end
     local original = {}
     for k = 0, 8 do original[#original + 1] = string.format("0x%02X", byte(ballista + k)) end
-    local stub = assemble(templates.humanBallista:gsub("ORIGINAL", "db " .. table.concat(original, ",")),
-      with({ AIBRANCH = jne + 6, BACK = ballista + 9, TARGETING = G.units + U.TARGETING }))
-    patch(ballista, jumpCode(ballista, stub, 9), 9)
     -- the AI's "enemy near enough to look" distance equals the player's (Rebalancer sets the
-    -- player's from fbal_range but the AI's from towerbal_range), so both search alike
+    -- player's from fbal_range but the AI's from towerbal_range), so both search alike; both are
+    -- read before the jump below covers the player's
     local aiGate = jne + 6 + FB.FB_GATE
     expectBytes(aiGate - 7, FB.FB_ENEMY[2], "the AI fire ballista's enemy distance")
     if rd32(aiGate - 4) ~= G.units + U.CLOSEST_ENEMY then
       error("the AI fire ballista's enemy distance is not the code this module knows", 0)
     end
     local playerGate = u16(ballista + 7)
+    if playerGate == 0 or playerGate >= 0x8000 then
+      error("the fire ballista's enemy distance is not the code this module knows", 0)
+    end
+    local stub = assemble(templates.humanBallista:gsub("ORIGINAL", "db " .. table.concat(original, ",")),
+      with({ AIBRANCH = jne + 6, BACK = ballista + 9, TARGETING = G.units + U.TARGETING }))
+    patch(ballista, jumpCode(ballista, stub, 9), 9)
     if u16(aiGate) ~= playerGate then
       patch(aiGate, { playerGate & 0xFF, (playerGate >> 8) & 0xFF }, 2)
     end
@@ -1788,7 +1802,10 @@ local function enableOil()
   bind.readBuildings()
   bind.readUnits()
   bind.readTileAt()
-  if O.oilImpact > 0 then bind.readTroops() end
+  if O.oilImpact > 0 then
+    bind.readTroops()
+    bind.readTeams()
+  end
   local engineer = scan(AOB_UPDATE_ENGINEER, "the engineer update")
   local pour = engineer + OILAT.ENGINEER_POUR[1]
   local deposit = operand(engineer, OILAT.ENGINEER_POUR, "the engineers' oil pots")
@@ -2104,13 +2121,17 @@ return {
     end
 
     local state = {}
-    state.catapults = O.catapults and try("catapults and trebuchets choosing targets", enableCatapults)
+    -- the target search serves the AI option and the player engines' stances
+    local search = (O.catapults or O.stances) and try("catapults and trebuchets choosing targets", enableCatapults)
+    state.catapults = O.catapults and search
     state.walking = O.onTheWay and state.catapults and try("catapults and trebuchets shooting on the way",
       function() state.ballistas = enableWalking() end)
     state.scatter = O.scatter < 100 and try("catapult and trebuchet scatter", enableScatter)
     state.standing = O.standing and try("siege engines dropping destroyed targets", enableStandingTargets)
-    state.stances = O.stances and try("player siege engines following their stance",
-      function() bind.enableStances(O.moveUp) end)
+    state.stances = O.stances and try("player siege engines following their stance", function()
+      if not search then error("the siege engines' target search is off", 0) end
+      bind.enableStances(O.moveUp)
+    end)
     state.tents = (O.freeSpots or O.tentRange) and try("siege tent placement", enableTents)
     state.dock = O.dock and try("siege tower docking", enableDocking)
     state.pits = O.pits and try("killing pits under docking siege towers",
