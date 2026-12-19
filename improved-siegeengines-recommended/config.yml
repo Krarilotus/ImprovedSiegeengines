@@ -70,6 +70,9 @@ config-sparse:
           health_bar_drop:
             contents:
               suggested-value: 38
+          passenger_seats:
+            contents:
+              suggested-value: 4
           deselect_boarding:
             contents:
               suggested-value: true

@@ -48,7 +48,7 @@
   siege logic: the targets, shooting on the way and scatter in 1, the tents by range, the
   engineers, the tower orders and docking in 3, 4 and its passengers in 5 are off for it.
 
-  5. Siege tower passengers (riders.lua): foot soldiers ride on top of a siege tower, up to 4 (passenger_seats, 1-9),
+  5. Siege tower passengers (riders.lua): foot soldiers ride on top of a siege tower, up to passenger_seats (1-9),
      shooting from there while it rolls; AI towers take on their own ranged troops close by.
 ]]
 
@@ -62,7 +62,7 @@ local DEFAULTS = {
   tents = { free = false, range = false, variation = 10, engineers = false, defensive_crews = false,
     end_placement = false },
   towers = { dock = false, orders = false, crew = false, pits = true, pit_damage = 10, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false,
-    fall_damage = 100, health_bar_drop = 0, passenger_seats = 4, deselect_boarding = false, boarding_speech = false },
+    fall_damage = 100, health_bar_drop = 0, passenger_seats = 9, deselect_boarding = false, boarding_speech = false },
   shields = { enabled = false },
   oil = { aim = false, spread = false, amount = 41, damage = false, impact = 0 },
   diagnostics = { log = false },
@@ -1519,8 +1519,7 @@ function bind.enableStances(moveUp)
     end
     -- the AI's "enemy near enough to look" distance and the player's are made equal (Rebalancer
     -- sets the player's from fbal_range but the AI's from towerbal_range), so both search alike;
-    -- both take the larger one: lowering the AI's left AI fire ballistas blind to enemies they
-    -- could reach (1.0.45)
+    -- both take the larger one, so AI fire ballistas still look for enemies they can reach
     local aiGate = jne + 6 + FB.FB_GATE
     expectBytes(aiGate - 7, FB.FB_ENEMY[2], "the AI fire ballista's enemy distance")
     if rd32(aiGate - 4) ~= G.units + U.CLOSEST_ENEMY then
@@ -1547,7 +1546,7 @@ function bind.enableStances(moveUp)
   end
   local mok, mproblem = pcall(bind.mangonelStance, with)
   if not mok then
-    log(WARNING, MODULE_NAME .. ": mangonels keep shooting by themselves on stand ground: " .. tostring(mproblem))
+    log(ERROR, MODULE_NAME .. ": mangonels keep shooting by themselves on stand ground: " .. tostring(mproblem))
   end
   G.mangonelStance = mok
   wr32(G.data + 0x150, moveUp and 1 or 0)
