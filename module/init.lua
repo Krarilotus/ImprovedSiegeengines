@@ -1555,14 +1555,13 @@ end
 -- UpdateMangonel's player idle code: cmp word [esi + closestEnemyMicroDistance], <distance> (set by
 -- Rebalancer) / jle <acquire> / movzx eax, word [esi + targetingType] / cmp ax, 5 / je / cmp ax, 9 /
 -- je / pop edi (no target). The same code follows in another unit's update, so it is looked for
--- only within MANGONEL_IDLE_REACH bytes of UpdateMangonel, taken from the unit update table.
+-- only within 0x400 bytes of UpdateMangonel, taken from the unit update table.
 bind.MANGONEL_IDLE = "5B 83 C4 10 C3 66 81 BE ? ? ? ? ? ? 7E ? 0F B7 86 ? ? ? ? 66 3D 05 00 74 ? 66 3D 09 00 74 ? 5F C7 86"
-local MANGONEL_IDLE_REACH = 0x400
 
 function bind.mangonelStance(with)
   local update = rd32(operand(scan(AOB_UPDATE_CALL, "where every unit's update function is called"),
     UPDATE_TABLE, "the unit update table") + UT.MANGONEL * 4)
-  local ok, found = pcall(core.scanForAOB, bind.MANGONEL_IDLE, update, update + MANGONEL_IDLE_REACH)
+  local ok, found = pcall(core.scanForAOB, bind.MANGONEL_IDLE, update, update + 0x400)
   if not ok or not found or found == 0 then error("the mangonel's idle code: not found", 0) end
   local at = found + 5
   if rd32(at + 3) ~= G.units + U.CLOSEST_ENEMY or rd32(at + 0xE) ~= G.units + U.TARGETING then
