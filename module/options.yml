@@ -195,7 +195,7 @@ options:
   display: UCP2Switch
   contents:
     type: boolean
-    value: true
+    value: false
   header: '{{towers_pits}}'
   category:
   - '{{bugfixes}}'

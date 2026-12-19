@@ -61,7 +61,7 @@ local DEFAULTS = {
     drop_destroyed = false, stances = false, move_up = false, spare_friendly_walls = false },
   tents = { free = false, range = false, variation = 10, engineers = false, defensive_crews = false,
     end_placement = false },
-  towers = { dock = false, orders = false, crew = false, pits = true, pit_damage = 10, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false,
+  towers = { dock = false, orders = false, crew = false, pits = false, pit_damage = 10, passengers = false, ai_passengers = false, passenger_lift = 4, passenger_slow = false,
     fall_damage = 100, health_bar_drop = 0, passenger_seats = 9, deselect_boarding = false, boarding_speech = false },
   shields = { enabled = false },
   oil = { aim = false, spread = false, amount = 41, damage = false, impact = 0 },
@@ -1554,16 +1554,17 @@ end
 
 -- UpdateMangonel's player idle code: cmp word [esi + closestEnemyMicroDistance], <distance> (set by
 -- Rebalancer) / jle <acquire> / movzx eax, word [esi + targetingType] / cmp ax, 5 / je / cmp ax, 9 /
--- je / pop edi (no target). The same code follows in UpdateBallista (tower ballistas), so the
--- first of the two is the mangonel's.
+-- je / pop edi (no target). The same code follows in another unit's update, so it is looked for
+-- only within MANGONEL_IDLE_REACH bytes of UpdateMangonel, taken from the unit update table.
 bind.MANGONEL_IDLE = "5B 83 C4 10 C3 66 81 BE ? ? ? ? ? ? 7E ? 0F B7 86 ? ? ? ? 66 3D 05 00 74 ? 66 3D 09 00 74 ? 5F C7 86"
+local MANGONEL_IDLE_REACH = 0x400
 
 function bind.mangonelStance(with)
-  local ok, first = pcall(core.scanForAOB, bind.MANGONEL_IDLE)
-  if not ok or not first then error("the mangonel's idle code: not found", 0) end
-  local ok2, second = pcall(core.scanForAOB, bind.MANGONEL_IDLE, first + 1)
-  if not ok2 or not second then error("the tower ballista's idle code: not found", 0) end
-  local at = first + 5
+  local update = rd32(operand(scan(AOB_UPDATE_CALL, "where every unit's update function is called"),
+    UPDATE_TABLE, "the unit update table") + UT.MANGONEL * 4)
+  local ok, found = pcall(core.scanForAOB, bind.MANGONEL_IDLE, update, update + MANGONEL_IDLE_REACH)
+  if not ok or not found or found == 0 then error("the mangonel's idle code: not found", 0) end
+  local at = found + 5
   if rd32(at + 3) ~= G.units + U.CLOSEST_ENEMY or rd32(at + 0xE) ~= G.units + U.TARGETING then
     error("the unit layout could not be verified", 0)
   end

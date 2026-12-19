@@ -64,6 +64,9 @@ config-sparse:
           crew:
             contents:
               suggested-value: true
+          pits:
+            contents:
+              suggested-value: true
           fall_damage:
             contents:
               suggested-value: 50
