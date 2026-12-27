@@ -14,9 +14,6 @@ config-sparse:
           other_enemies:
             contents:
               suggested-value: true
-          scatter:
-            contents:
-              suggested-value: 50
           drop_destroyed:
             contents:
               suggested-value: true
@@ -29,6 +26,9 @@ config-sparse:
           spare_friendly_walls:
             contents:
               suggested-value: true
+          scatter:
+            contents:
+              suggested-value: 50
         tents:
           range:
             contents:
@@ -49,10 +49,13 @@ config-sparse:
           orders:
             contents:
               suggested-value: true
-          passenger_slow:
+          dock:
             contents:
               suggested-value: true
-          dock:
+          crew:
+            contents:
+              suggested-value: true
+          pits:
             contents:
               suggested-value: true
           passengers:
@@ -61,7 +64,13 @@ config-sparse:
           ai_passengers:
             contents:
               suggested-value: true
-          crew:
+          deselect_boarding:
+            contents:
+              suggested-value: true
+          boarding_speech:
+            contents:
+              suggested-value: true
+          passenger_slow:
             contents:
               suggested-value: true
           fall_damage:
@@ -70,12 +79,9 @@ config-sparse:
           health_bar_drop:
             contents:
               suggested-value: 38
-          deselect_boarding:
+          passenger_lift:
             contents:
-              suggested-value: true
-          boarding_speech:
-            contents:
-              suggested-value: true
+              suggested-value: 0
         shields:
           enabled:
             contents:
