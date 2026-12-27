@@ -3095,6 +3095,8 @@ templates.humanSiege = [[
   mov dword [D + 0x18], 0
   test eax, eax
   jz .moveUp
+  mov eax, [esi + TARGETING + 4]   ; its own choice, not an order: Custom Projectiles asks for it
+  mov [AUTO + ebx*4], eax
   mov eax, AIFOUND
   jmp eax
 .units:
