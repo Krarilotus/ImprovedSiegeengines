@@ -1561,12 +1561,17 @@ end
 -- UpdateMangonel's player idle code: cmp word [esi + closestEnemyMicroDistance], <distance> (set by
 -- Rebalancer) / jle <acquire> / movzx eax, word [esi + targetingType] / cmp ax, 5 / je / cmp ax, 9 /
 -- je / pop edi (no target). The same code follows in another unit's update, so it is looked for
--- only within 0x400 bytes of UpdateMangonel, taken from the unit update table.
+-- only within 0x400 bytes of UpdateMangonel, taken from the unit update table. The table is read
+-- while the extensions load: other modules (Outpost Control) replace its siege entries on enable.
 bind.MANGONEL_IDLE = "5B 83 C4 10 C3 66 81 BE ? ? ? ? ? ? 7E ? 0F B7 86 ? ? ? ? 66 3D 05 00 74 ? 66 3D 09 00 74 ? 5F C7 86"
+bind.mangonelFound, bind.mangonelUpdate = pcall(function()
+  return rd32(operand(scan(AOB_UPDATE_CALL, "where every unit's update function is called"),
+    UPDATE_TABLE, "the unit update table") + UT.MANGONEL * 4)
+end)
 
 function bind.mangonelStance(with)
-  local update = rd32(operand(scan(AOB_UPDATE_CALL, "where every unit's update function is called"),
-    UPDATE_TABLE, "the unit update table") + UT.MANGONEL * 4)
+  if not bind.mangonelFound then error(bind.mangonelUpdate, 0) end
+  local update = bind.mangonelUpdate
   local ok, found = pcall(core.scanForAOB, bind.MANGONEL_IDLE, update, update + 0x400)
   if not ok or not found or found == 0 then error("the mangonel's idle code: not found", 0) end
   local at = found + 5
