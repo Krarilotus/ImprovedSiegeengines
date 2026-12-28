@@ -1426,6 +1426,12 @@ function bind.moveUp()
   if F.setDestination(G.unitsState, unit, dx, dy, 0) ~= 0 then wr16(a + U.ORDER_STATE, 1) end
 end
 
+-- The building each player engine chose by itself (UID per unit), 0 = none.
+function bind.autoTargets()
+  bind.auto = bind.auto or core.allocate(4 * 10000, true)
+  return bind.auto
+end
+
 function bind.enableStances(moveUp)
   bind.readUnits()
   bind.readTroops()
@@ -1487,7 +1493,7 @@ function bind.enableStances(moveUp)
     end
     sites[#sites + 1] = { at = at, values = with({
       PENDING = G.units + bind.PENDING_ORDER, BACK = at + 6, HARASS = harass, ACQ = acquire,
-      TARGETING = G.units + U.TARGETING,
+      TARGETING = G.units + U.TARGETING, AUTO = bind.autoTargets(),
       FOUND = found, NOTARGET = none, AIFOUND = ai + 0x13,
       LUA = luaFunction("moving siege engines up to their troop's target", bind.moveUp),
     }) }
@@ -2352,4 +2358,7 @@ return {
     patched = {}
   end,
 
-}, { public = { "isClimbingReady", "getFreeSeats", "boardUnit", "registerTowerCrewPolicy" } }
+  -- address of a dword per unit: the UID of the building a player engine chose by itself
+  getAutoTargets = function(self) return bind.autoTargets() end,
+
+}, { public = { "getAutoTargets", "isClimbingReady", "getFreeSeats", "boardUnit", "registerTowerCrewPolicy" } }

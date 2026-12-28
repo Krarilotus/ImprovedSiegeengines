@@ -14,9 +14,6 @@ config-sparse:
           other_enemies:
             contents:
               suggested-value: true
-          scatter:
-            contents:
-              suggested-value: 50
           drop_destroyed:
             contents:
               suggested-value: true
@@ -29,6 +26,9 @@ config-sparse:
           spare_friendly_walls:
             contents:
               suggested-value: true
+          scatter:
+            contents:
+              suggested-value: 50
         tents:
           range:
             contents:
@@ -49,16 +49,7 @@ config-sparse:
           orders:
             contents:
               suggested-value: true
-          passenger_slow:
-            contents:
-              suggested-value: true
           dock:
-            contents:
-              suggested-value: true
-          passengers:
-            contents:
-              suggested-value: true
-          ai_passengers:
             contents:
               suggested-value: true
           crew:
@@ -67,21 +58,33 @@ config-sparse:
           pits:
             contents:
               suggested-value: true
-          fall_damage:
+          passengers:
             contents:
-              suggested-value: 50
-          health_bar_drop:
+              suggested-value: true
+          ai_passengers:
             contents:
-              suggested-value: 38
-          passenger_seats:
-            contents:
-              suggested-value: 4
+              suggested-value: true
           deselect_boarding:
             contents:
               suggested-value: true
           boarding_speech:
             contents:
               suggested-value: true
+          passenger_slow:
+            contents:
+              suggested-value: true
+          fall_damage:
+            contents:
+              suggested-value: 50
+          health_bar_drop:
+            contents:
+              suggested-value: 38
+          passenger_lift:
+            contents:
+              suggested-value: 0
+          passenger_seats:
+            contents:
+              suggested-value: 4
         shields:
           enabled:
             contents:
